@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "idea-validator-libs"
+version = "0.1.0"
+description = "Shared schemas and database models for the Idea Validator multi-agent system."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic[email]>=2.7",
+    "sqlalchemy>=2.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["libs*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+exclude = ["libs/db/migrations/versions/"]
+
+[[tool.mypy.overrides]]
+module = ["libs.db.migrations.*"]
+ignore_errors = true

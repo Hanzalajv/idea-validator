@@ -1,0 +1,25 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Model weights & binaries
+*.gguf
+*.bin
+
+# Node / UI
+node_modules/
+services/ui/dist/
+
+# Agent traces
+traces/*.jsonl
