@@ -1,0 +1,69 @@
+dimension: differentiation
+version: 1
+scale: "0-5"
+anchors:
+  0: "Pure clone with zero functional, UX, pricing, or niche differentiation."
+  1: "Cosmetic wrapper over an existing tool or raw LLM prompt with trivial switching cost."
+  2: "Minor workflow convenience over incumbents; easily replicated in a weekend."
+  3: "Clear niche focus or integration wedge that meaningfully improves on generic alternatives."
+  4: "Strong structural wedge (proprietary workflow, local-first guarantee, or data flywheel) solving a documented gap."
+  5: "Defensible, step-change value proposition addressing an explicit market gap with durable switching barriers."
+features:
+  - gap_match_score
+  - unique_wedge_count
+  - niche_overlap_ratio
+  - switching_barrier
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "ChatGPT wrapper for writing cover letters"
+      features: {gap_match_score: 0.05, unique_wedge_count: 0, niche_overlap_ratio: 0.95, switching_barrier: 0.0}
+      evidence_ids: ["ev_diff_0"]
+    expected:
+      score: 0
+      evidence_ids: ["ev_diff_0"]
+      reason: "Indistinguishable from hundreds of generic prompt wrappers."
+  - input:
+      idea: "Basic PDF summarizer web app"
+      features: {gap_match_score: 0.18, unique_wedge_count: 0, niche_overlap_ratio: 0.85, switching_barrier: 0.1}
+      evidence_ids: ["ev_diff_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_diff_1"]
+      reason: "Thin UI wrapper with no workflow moat over built-in assistant features."
+  - input:
+      idea: "GitHub PR changelog formatter"
+      features: {gap_match_score: 0.35, unique_wedge_count: 1, niche_overlap_ratio: 0.65, switching_barrier: 0.2}
+      evidence_ids: ["ev_diff_2"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_diff_2"]
+      reason: "Slightly cleaner formatting template, though trivial for existing tools to copy."
+  - input:
+      idea: "Pytest-specific failure grouping with PR annotations"
+      features: {gap_match_score: 0.62, unique_wedge_count: 2, niche_overlap_ratio: 0.40, switching_barrier: 0.45}
+      evidence_ids: ["ev_diff_3"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_diff_3"]
+      reason: "Targets a specific Python test ecosystem gap ignored by generic CI tools."
+  - input:
+      idea: "Zero-network deterministic trace replay & cost attribution suite"
+      features: {gap_match_score: 0.81, unique_wedge_count: 3, niche_overlap_ratio: 0.22, switching_barrier: 0.68}
+      evidence_ids: ["ev_diff_4"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_diff_4"]
+      reason: "Combines offline trace storage with automated rubric regression checks."
+  - input:
+      idea: "Hardware-attested local inference audit vault for regulated labs"
+      features: {gap_match_score: 0.94, unique_wedge_count: 4, niche_overlap_ratio: 0.10, switching_barrier: 0.88}
+      evidence_ids: ["ev_diff_5"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_diff_5"]
+      reason: "Unique verifiable audit trail solves an unaddressed regulatory gap with high stickiness."

@@ -1,0 +1,69 @@
+dimension: risk
+version: 1
+scale: "0-5"
+anchors:
+  0: "Critical legal, medical, safety, or ToS-violation blockers (e.g., unauthorized scraping, uncertified medical diagnosis)."
+  1: "High regulatory, PII leakage, or single-vendor API deprecation risk with no clear mitigation."
+  2: "Substantial operational or hallucination risk requiring strict human review and compliance controls."
+  3: "Manageable privacy, prompt-injection, or API cost risks mitigable with standard engineering guardrails."
+  4: "Low risk; minimal sensitive data, graceful fallbacks, and clean platform terms compliance."
+  5: "Negligible risk; local/non-sensitive data, deterministic behavior, and zero regulatory or platform exposure."
+features:
+  - pii_sensitivity
+  - regulatory_exposure
+  - hallucination_impact
+  - dependency_fragility
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "Automated medical prescription recommender scraping private patient portals"
+      features: {pii_sensitivity: 1.0, regulatory_exposure: 1.0, hallucination_impact: 1.0, dependency_fragility: 0.9}
+      evidence_ids: ["ev_risk_0"]
+    expected:
+      score: 0
+      evidence_ids: ["ev_risk_0"]
+      reason: "Severe clinical safety, HIPAA, and unauthorized data access blockers."
+  - input:
+      idea: "LinkedIn automated DM outreach bot using session cookie hijacking"
+      features: {pii_sensitivity: 0.6, regulatory_exposure: 0.7, hallucination_impact: 0.5, dependency_fragility: 0.95}
+      evidence_ids: ["ev_risk_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_risk_1"]
+      reason: "Violates platform Terms of Service and breaks immediately upon anti-bot updates."
+  - input:
+      idea: "AI tax filing assistant submitting forms directly without CPA sign-off"
+      features: {pii_sensitivity: 0.85, regulatory_exposure: 0.8, hallucination_impact: 0.8, dependency_fragility: 0.4}
+      evidence_ids: ["ev_risk_2"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_risk_2"]
+      reason: "High financial liability from LLM calculation errors and sensitive tax PII."
+  - input:
+      idea: "CI log analyzer sending sanitized build logs to an LLM API"
+      features: {pii_sensitivity: 0.35, regulatory_exposure: 0.15, hallucination_impact: 0.3, dependency_fragility: 0.35}
+      evidence_ids: ["ev_risk_3"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_risk_3"]
+      reason: "Manageable secret-leakage risk mitigated via pre-LLM token redaction."
+  - input:
+      idea: "Read-only GitHub public issue trend explorer"
+      features: {pii_sensitivity: 0.05, regulatory_exposure: 0.05, hallucination_impact: 0.15, dependency_fragility: 0.2}
+      evidence_ids: ["ev_risk_4"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_risk_4"]
+      reason: "Uses public API data with low hallucination impact and cached fallback."
+  - input:
+      idea: "Local deterministic unit-test coverage visualizer"
+      features: {pii_sensitivity: 0.0, regulatory_exposure: 0.0, hallucination_impact: 0.0, dependency_fragility: 0.0}
+      evidence_ids: ["ev_risk_5"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_risk_5"]
+      reason: "Runs 100% locally on developer artifacts with zero PII or external API risk."
