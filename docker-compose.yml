@@ -17,6 +17,8 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+    networks:
+      - idea-net
 
   redis:
     image: redis:7-alpine
@@ -29,6 +31,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    networks:
+      - idea-net
 
   qdrant:
     image: qdrant/qdrant:latest
@@ -39,6 +43,28 @@ services:
       - "6334:6334"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks:
+      - idea-net
+
+  mocks:
+    build:
+      context: .
+      dockerfile: mocks/Dockerfile
+    container_name: idea-validator-mocks
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - idea-net
+
+networks:
+  idea-net:
+    driver: bridge
 
 volumes:
   postgres_data:
