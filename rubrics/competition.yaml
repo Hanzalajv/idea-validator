@@ -1,0 +1,69 @@
+dimension: competition
+version: 1
+scale: "0-5"
+anchors:
+  0: "Red-ocean commodity dominated by free native platform features and heavily funded incumbents."
+  1: "Crowded market with many well-funded direct competitors and high customer acquisition cost."
+  2: "Competitive space with several established SaaS/OSS tools leaving only narrow margin."
+  3: "Moderate competition; incumbents exist but are enterprise-priced or outdated for the target ICP."
+  4: "Light competition; only tangential or unmaintained tools exist in this niche."
+  5: "Wide-open underserved niche with validated demand and minimal direct competition."
+features:
+  - competitor_count
+  - oss_alternatives
+  - funded_incumbents
+  - market_saturation
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "Generic URL shortener SaaS"
+      features: {competitor_count: 80, oss_alternatives: 25, funded_incumbents: 10, market_saturation: 0.98}
+      evidence_ids: ["ev_comp_0"]
+    expected:
+      score: 0
+      evidence_ids: ["ev_comp_0"]
+      reason: "Commodity category saturated by free native and enterprise offerings."
+  - input:
+      idea: "General-purpose team chat app"
+      features: {competitor_count: 35, oss_alternatives: 8, funded_incumbents: 7, market_saturation: 0.90}
+      evidence_ids: ["ev_comp_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_comp_1"]
+      reason: "Dominated by entrenched funded incumbents with high switching lock-in."
+  - input:
+      idea: "PR summary Slack bot for GitHub"
+      features: {competitor_count: 12, oss_alternatives: 4, funded_incumbents: 2, market_saturation: 0.68}
+      evidence_ids: ["ev_comp_2"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_comp_2"]
+      reason: "Multiple active bots and native AI review features already cover basic summaries."
+  - input:
+      idea: "Monorepo CI flake clustering for 10-person teams"
+      features: {competitor_count: 5, oss_alternatives: 2, funded_incumbents: 1, market_saturation: 0.42}
+      evidence_ids: ["ev_comp_3"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_comp_3"]
+      reason: "Existing enterprise observability platforms are overbuilt and expensive for small teams."
+  - input:
+      idea: "Offline agent trace regression diffing CLI"
+      features: {competitor_count: 2, oss_alternatives: 1, funded_incumbents: 0, market_saturation: 0.20}
+      evidence_ids: ["ev_comp_4"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_comp_4"]
+      reason: "Only one unmaintained OSS prototype addresses offline trace diffing."
+  - input:
+      idea: "Deterministic replay debugger for local browser-use agents"
+      features: {competitor_count: 0, oss_alternatives: 0, funded_incumbents: 0, market_saturation: 0.05}
+      evidence_ids: ["ev_comp_5"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_comp_5"]
+      reason: "No direct competitor provides deterministic step replay for this workflow."

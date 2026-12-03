@@ -1,0 +1,69 @@
+dimension: learning
+version: 1
+scale: "0-5"
+anchors:
+  0: "Zero learning value; purely repetitive no-code assembly with no technical depth."
+  1: "Minimal skill growth; duplicates what the builder already knows using trivial boilerplate."
+  2: "Slight incremental practice, mostly glue code without meaningful systems or ML depth."
+  3: "Solid applied practice introducing 1-2 new frameworks, testing patterns, or deployment skills."
+  4: "High learning and portfolio signal; builds production-grade architecture, evals, or multi-agent patterns."
+  5: "Exceptional technical stretch and standout portfolio/research artifact aligned with builder interests."
+features:
+  - new_skill_count
+  - portfolio_signal_score
+  - architecture_depth
+  - stretch_ratio
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "Static landing page built with a drag-and-drop template"
+      features: {new_skill_count: 0, portfolio_signal_score: 0.05, architecture_depth: 0.05, stretch_ratio: 0.0}
+      evidence_ids: ["ev_learn_0"]
+    expected:
+      score: 0
+      evidence_ids: ["ev_learn_0"]
+      reason: "Provides no programming, systems, or engineering growth."
+  - input:
+      idea: "Single-file CRUD script repeating builder's existing stack"
+      features: {new_skill_count: 0, portfolio_signal_score: 0.2, architecture_depth: 0.15, stretch_ratio: 0.1}
+      evidence_ids: ["ev_learn_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_learn_1"]
+      reason: "Exercises only familiar patterns with negligible portfolio signal."
+  - input:
+      idea: "REST wrapper around a public weather API"
+      features: {new_skill_count: 1, portfolio_signal_score: 0.35, architecture_depth: 0.25, stretch_ratio: 0.25}
+      evidence_ids: ["ev_learn_2"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_learn_2"]
+      reason: "Simple API proxy with limited architectural or algorithmic challenge."
+  - input:
+      idea: "FastAPI microservice with Redis caching and pytest integration suite"
+      features: {new_skill_count: 2, portfolio_signal_score: 0.60, architecture_depth: 0.55, stretch_ratio: 0.5}
+      evidence_ids: ["ev_learn_3"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_learn_3"]
+      reason: "Reinforces caching, clean layering, and automated testing."
+  - input:
+      idea: "Multi-agent CI triage service with vector retrieval, tracing, and rubrics"
+      features: {new_skill_count: 3, portfolio_signal_score: 0.85, architecture_depth: 0.82, stretch_ratio: 0.72}
+      evidence_ids: ["ev_learn_4"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_learn_4"]
+      reason: "Strong end-to-end exposure to retrieval, evaluation harnesses, and observability."
+  - input:
+      idea: "End-to-end 14-module multi-agent validation platform with replay & k8s deployment"
+      features: {new_skill_count: 4, portfolio_signal_score: 0.96, architecture_depth: 0.95, stretch_ratio: 0.88}
+      evidence_ids: ["ev_learn_5"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_learn_5"]
+      reason: "Demonstrates distributed systems, LLM guardrails, deterministic replay, and MLOps depth."

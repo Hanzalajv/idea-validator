@@ -1,0 +1,69 @@
+dimension: feasibility
+version: 1
+scale: "0-5"
+anchors:
+  0: "Impossible within builder's time, team size, skills, or compute budget (e.g., training foundation models on a laptop)."
+  1: "Severely over-scoped; requires unavailable hardware, unowned proprietary data, or 3x available hours."
+  2: "Tightly strained; multiple unfamiliar technologies and external API dependencies make MVP delivery unlikely."
+  3: "Achievable MVP with scope discipline; matches core skills and compute with minor learning overhead."
+  4: "Well-scoped to builder's stack, team size, compute, and timeline with clear milestone buffer."
+  5: "Effortlessly executable within budget and schedule using proven local tooling and existing builder skills."
+features:
+  - estimated_weeks
+  - available_hours_total
+  - skill_coverage_ratio
+  - compute_fit
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "Train a 70B video foundation model from scratch in 3 weeks on a laptop"
+      features: {estimated_weeks: 52, available_hours_total: 30, skill_coverage_ratio: 0.1, compute_fit: 0.0}
+      evidence_ids: ["ev_feas_0"]
+    expected:
+      score: 0
+      evidence_ids: ["ev_feas_0"]
+      reason: "Compute and timeline requirements exceed builder resources by orders of magnitude."
+  - input:
+      idea: "Build real-time autonomous drone swarm OS in 4 weeks solo"
+      features: {estimated_weeks: 24, available_hours_total: 40, skill_coverage_ratio: 0.25, compute_fit: 0.2}
+      evidence_ids: ["ev_feas_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_feas_1"]
+      reason: "Hardware, embedded C++, and safety verification exceed available solo hours."
+  - input:
+      idea: "Multi-tenant Kubernetes billing & analytics SaaS in 3 weeks"
+      features: {estimated_weeks: 10, available_hours_total: 45, skill_coverage_ratio: 0.45, compute_fit: 0.6}
+      evidence_ids: ["ev_feas_2"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_feas_2"]
+      reason: "Scope exceeds available hours unless billing and multi-tenancy are heavily trimmed."
+  - input:
+      idea: "FastAPI + React idea validation dashboard in 6 weeks"
+      features: {estimated_weeks: 6, available_hours_total: 120, skill_coverage_ratio: 0.72, compute_fit: 0.9}
+      evidence_ids: ["ev_feas_3"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_feas_3"]
+      reason: "Deliverable within 6 weeks if external integrations are kept focused."
+  - input:
+      idea: "GitHub Action webhook + FastAPI flake analyzer in 8 weeks (2-person Python/React team)"
+      features: {estimated_weeks: 5, available_hours_total: 240, skill_coverage_ratio: 0.90, compute_fit: 1.0}
+      evidence_ids: ["ev_feas_4"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_feas_4"]
+      reason: "Matches team Python/FastAPI skills and runs comfortably on laptop/API compute."
+  - input:
+      idea: "CLI SQLite query profiler in Python for 8-week timeline"
+      features: {estimated_weeks: 2, available_hours_total: 160, skill_coverage_ratio: 1.0, compute_fit: 1.0}
+      evidence_ids: ["ev_feas_5"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_feas_5"]
+      reason: "Zero external infrastructure bottlenecks and full overlap with builder skills."

@@ -1,0 +1,69 @@
+dimension: demand_pain
+version: 1
+scale: "0-5"
+anchors:
+  0: "No evidence of real user pain or demand; purely speculative problem."
+  1: "Weak or anecdotal mentions; single unverified comment with no urgency or workaround cost."
+  2: "Occasional complaints on one platform, but users tolerate existing workarounds."
+  3: "Consistent pain reported across multiple threads/sources with measurable time or cost friction."
+  4: "Strong, frequent demand across >=2 platforms with users actively seeking or paying for partial fixes."
+  5: "Acute, urgent, widespread pain with growing trend slope, high willingness to pay, and multi-platform evidence."
+features:
+  - n_sources
+  - n_platforms
+  - complaint_count
+  - trend_growth
+output_schema:
+  - score
+  - confidence
+  - evidence_ids
+  - reason
+examples:
+  - input:
+      idea: "Automated horoscope generator for houseplants"
+      features: {n_sources: 0, n_platforms: 0, complaint_count: 0, trend_growth: 0.0}
+      evidence_ids: []
+    expected:
+      score: 0
+      evidence_ids: []
+      reason: "No evidence of user demand or recurring pain in retrieved sources."
+  - input:
+      idea: "Custom shell prompt theme pack"
+      features: {n_sources: 1, n_platforms: 1, complaint_count: 1, trend_growth: 0.0}
+      evidence_ids: ["ev_dp_1"]
+    expected:
+      score: 1
+      evidence_ids: ["ev_dp_1"]
+      reason: "Only one casual comment found with no measurable urgency."
+  - input:
+      idea: "Markdown table formatter CLI"
+      features: {n_sources: 2, n_platforms: 1, complaint_count: 3, trend_growth: 0.05}
+      evidence_ids: ["ev_dp_2a", "ev_dp_2b"]
+    expected:
+      score: 2
+      evidence_ids: ["ev_dp_2a", "ev_dp_2b"]
+      reason: "Minor annoyance noted on one forum, though built-in editor plugins suffice."
+  - input:
+      idea: "Local SQLite migration diff viewer"
+      features: {n_sources: 4, n_platforms: 2, complaint_count: 8, trend_growth: 0.18}
+      evidence_ids: ["ev_dp_3a", "ev_dp_3b"]
+    expected:
+      score: 3
+      evidence_ids: ["ev_dp_3a", "ev_dp_3b"]
+      reason: "Consistent friction across Hacker News and GitHub issues during schema debugging."
+  - input:
+      idea: "CI flaky-test root cause grouper for GitHub Actions"
+      features: {n_sources: 7, n_platforms: 2, complaint_count: 18, trend_growth: 0.42}
+      evidence_ids: ["ev_dp_4a", "ev_dp_4b"]
+    expected:
+      score: 4
+      evidence_ids: ["ev_dp_4a", "ev_dp_4b"]
+      reason: "Teams repeatedly report losing 4+ hours/week triaging flaky CI logs across platforms."
+  - input:
+      idea: "Automated HIPAA audit evidence collector for small clinics"
+      features: {n_sources: 12, n_platforms: 3, complaint_count: 34, trend_growth: 0.65}
+      evidence_ids: ["ev_dp_5a", "ev_dp_5b", "ev_dp_5c"]
+    expected:
+      score: 5
+      evidence_ids: ["ev_dp_5a", "ev_dp_5b", "ev_dp_5c"]
+      reason: "Urgent compliance pain with high spending willingness and surging multi-platform demand."
