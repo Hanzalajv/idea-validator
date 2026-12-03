@@ -1,0 +1,347 @@
+import { useEffect, useRef, useState } from "react";
+import { apiClient, subscribeRunEvents } from "../api/client";
+import { BudgetApprovalModal } from "../components/BudgetApprovalModal";
+import { KineticButton } from "../components/KineticButton";
+import { LiveProgressPanel } from "../components/LiveProgressPanel";
+import { VerdictCard } from "../components/VerdictCard";
+import type {
+  DimensionName,
+  DimensionScore,
+  EvidenceItem,
+  RunEvent,
+  StudentProfile,
+  ValidateOutcome,
+  Verdict,
+  WhatIfOutcome,
+  WhatIfSuggestion,
+} from "../types/api";
+import { animateHairlineDraw, animateMaskedReveal } from "../utils/motion";
+
+interface ValidatePageProps {
+  profile: StudentProfile;
+  budgetCapUsd: number;
+}
+
+export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
+  const [ideaId, setIdeaId] = useState("idea_custom_1");
+  const [ideaText, setIdeaText] = useState("");
+  const [runId, setRunId] = useState<string | null>(null);
+  const [runStatus, setRunStatus] = useState<string>("idle");
+  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [spentUsd, setSpentUsd] = useState<number>(0);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [clarifyingQuestions, setClarifyingQuestions] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [approvalModal, setApprovalModal] = useState<{
+    open: boolean;
+    estimatedCostUsd: number;
+    remainingBudgetUsd: number;
+    reason: string;
+  }>({
+    open: false,
+    estimatedCostUsd: 0,
+    remainingBudgetUsd: budgetCapUsd,
+    reason: "",
+  });
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [whatIfOutcome, setWhatIfOutcome] = useState<WhatIfOutcome | null>(null);
+  const [whatIfBusy, setWhatIfBusy] = useState(false);
+  const [challengingDim, setChallengingDim] = useState<DimensionName | null>(null);
+  const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [evidence] = useState<EvidenceItem[]>([]);
+  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const cleanups = [
+      animateMaskedReveal(heroRef.current),
+      animateHairlineDraw(heroRef.current),
+    ];
+    return () => {
+      for (const cleanup of cleanups) {
+        cleanup();
+      }
+      unsubscribeRef.current?.();
+    };
+  }, []);
+
+  async function submitIdea(textToSubmit: string) {
+    unsubscribeRef.current?.();
+    setErrorMessage(null);
+    setChallengeNotice(null);
+    setWhatIfOutcome(null);
+    setVerdict(null);
+    setClarifyingQuestions([]);
+    setEvents([]);
+    setSpentUsd(0);
+    setRunStatus("running");
+
+    try {
+      const started = await apiClient.startValidate({
+        idea_id: ideaId.trim() || "idea_custom_1",
+        idea_text: textToSubmit,
+        profile,
+        budget_cap_usd: budgetCapUsd,
+        background: true,
+      });
+
+      const activeRunId = started.run_id;
+      setRunId(activeRunId);
+
+      if ("verdict" in started) {
+        const outcome = started as ValidateOutcome;
+        setRunStatus(outcome.status);
+        setVerdict(outcome.verdict);
+        setClarifyingQuestions(outcome.clarifying_questions);
+        return;
+      }
+
+      unsubscribeRef.current = subscribeRunEvents(activeRunId, async (ev) => {
+        setEvents((prev) => [...prev, ev]);
+        setSpentUsd(ev.spent_usd);
+
+        if (ev.event_type === "approval_required") {
+          setRunStatus("awaiting_approval");
+          setApprovalModal({
+            open: true,
+            estimatedCostUsd: Number(ev.payload.estimated_cost_usd ?? 0),
+            remainingBudgetUsd: Math.max(0, budgetCapUsd - ev.spent_usd),
+            reason: String(
+              ev.payload.reason ?? "Projected spend exceeds budget cap.",
+            ),
+          });
+        } else if (ev.event_type === "approval_resolved") {
+          setApprovalModal((prev) => ({ ...prev, open: false }));
+          setRunStatus(ev.payload.approved ? "running" : "declined");
+        } else if (ev.event_type === "completed" || ev.event_type === "error") {
+          const summary = await apiClient.getRun(activeRunId);
+          setRunStatus(summary.status);
+          const result = summary.result as ValidateOutcome | null;
+          if (result) {
+            setVerdict(result.verdict);
+            setClarifyingQuestions(result.clarifying_questions ?? []);
+            if (result.error) {
+              setErrorMessage(result.error);
+            }
+          } else if (summary.error) {
+            setErrorMessage(summary.error);
+          }
+        }
+      });
+    } catch (err) {
+      setRunStatus("failed");
+      setErrorMessage(err instanceof Error ? err.message : "Validation failed.");
+    }
+  }
+
+  async function handleFormSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    await submitIdea(ideaText);
+  }
+
+  async function handleClarificationSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const additions = clarifyingQuestions
+      .map((q, idx) => `${q} ${answers[idx] ?? ""}`.trim())
+      .join("\n");
+    const combined = `${ideaText}\n${additions}`.trim();
+    setIdeaText(combined);
+    await submitIdea(combined);
+  }
+
+  async function handleApprovalDecision(approved: boolean) {
+    if (!runId) {
+      return;
+    }
+    setApprovalBusy(true);
+    try {
+      await apiClient.approveRun(runId, approved);
+      setApprovalModal((prev) => ({ ...prev, open: false }));
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Approval failed.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
+  async function handleApplyWhatIf(suggestion: WhatIfSuggestion) {
+    if (!verdict) {
+      return;
+    }
+    setWhatIfBusy(true);
+    setErrorMessage(null);
+    try {
+      const outcome = await apiClient.runWhatIf(verdict.idea_id, {
+        idea_text: ideaText,
+        prior_version: verdict.version,
+        prior_scores: verdict.scores,
+        prior_verdict: verdict,
+        profile,
+        evidence,
+        change: suggestion.change,
+      });
+      setWhatIfOutcome(outcome);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "What-If re-run failed.",
+      );
+    } finally {
+      setWhatIfBusy(false);
+    }
+  }
+
+  async function handleChallengeDimension(dimScore: DimensionScore) {
+    if (!verdict) {
+      return;
+    }
+    setChallengingDim(dimScore.dimension);
+    setChallengeNotice(null);
+    try {
+      const checkResp = await apiClient.checkClaims(
+        [dimScore.reason],
+        evidence,
+        verdict,
+      );
+      if (!checkResp.passed) {
+        const updatedScores = verdict.scores.map((s) =>
+          s.dimension === dimScore.dimension
+            ? {
+                ...s,
+                confidence: Math.max(0, Number((s.confidence - 0.1).toFixed(2))),
+                reason: `[Challenged — unsupported citation] ${s.reason}`,
+              }
+            : s,
+        );
+        setVerdict({ ...verdict, scores: updatedScores });
+        setChallengeNotice(
+          `Critic flagged "${dimScore.dimension}" claim as unsupported and reduced confidence.`,
+        );
+      } else {
+        setChallengeNotice(
+          `Critic verified "${dimScore.dimension}" claim against cited evidence.`,
+        );
+      }
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Challenge check failed.",
+      );
+    } finally {
+      setChallengingDim(null);
+    }
+  }
+
+  return (
+    <div ref={heroRef} className="stack-md">
+      <header className="hero-header">
+        <p className="eyebrow">01 / VALIDATE DOSSIER</p>
+        <h1 className="hero-title">
+          <span className="reveal-mask">
+            <span className="reveal-line">Evidence-Grounded</span>
+          </span>
+          <span className="reveal-mask">
+            <span className="reveal-line">Go / No-Go Review</span>
+          </span>
+        </h1>
+        <p className="hero-subtitle">
+          Submit a candidate concept to execute parallel rubric scorers, hard gate
+          checks, and Skeptic vs. Critic verification.
+        </p>
+        <hr className="hairline-rule hairline-draw" />
+      </header>
+
+      <section className="panel">
+        <h2>Idea Brief (U5)</h2>
+        <form onSubmit={handleFormSubmit} className="stack-sm">
+          <label className="field">
+            <span>Idea Identifier</span>
+            <input
+              type="text"
+              value={ideaId}
+              onChange={(e) => setIdeaId(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Idea Description</span>
+            <textarea
+              rows={4}
+              value={ideaText}
+              onChange={(e) => setIdeaText(e.target.value)}
+              placeholder="Describe the problem, target user, and proposed technical solution..."
+            />
+          </label>
+          <div>
+            <KineticButton
+              type="submit"
+              label="Run Go / No-Go Validation"
+              className="btn btn-primary"
+              disabled={
+                runStatus === "running" || runStatus === "awaiting_approval"
+              }
+            />
+          </div>
+        </form>
+      </section>
+
+      {clarifyingQuestions.length > 0 ? (
+        <section className="panel panel-subtle">
+          <h3>Clarifying Questions Needed</h3>
+          <form onSubmit={handleClarificationSubmit} className="stack-sm">
+            {clarifyingQuestions.map((question, idx) => (
+              <label key={idx} className="field">
+                <span>{question}</span>
+                <input
+                  type="text"
+                  required
+                  value={answers[idx] ?? ""}
+                  onChange={(e) =>
+                    setAnswers((prev) => ({ ...prev, [idx]: e.target.value }))
+                  }
+                />
+              </label>
+            ))}
+            <div>
+              <KineticButton
+                type="submit"
+                label="Submit Clarifications & Re-Validate"
+                className="btn btn-primary"
+              />
+            </div>
+          </form>
+        </section>
+      ) : null}
+
+      <LiveProgressPanel
+        runId={runId}
+        status={runStatus}
+        events={events}
+        spentUsd={spentUsd}
+      />
+
+      {challengeNotice ? <p className="banner-info">{challengeNotice}</p> : null}
+      {errorMessage ? <p className="banner-error">{errorMessage}</p> : null}
+
+      {verdict ? (
+        <VerdictCard
+          verdict={verdict}
+          evidence={evidence}
+          whatIfOutcome={whatIfOutcome}
+          whatIfBusy={whatIfBusy}
+          challengingDimension={challengingDim}
+          onApplyWhatIf={handleApplyWhatIf}
+          onChallengeDimension={handleChallengeDimension}
+        />
+      ) : null}
+
+      <BudgetApprovalModal
+        open={approvalModal.open}
+        runId={runId ?? ""}
+        estimatedCostUsd={approvalModal.estimatedCostUsd}
+        remainingBudgetUsd={approvalModal.remainingBudgetUsd}
+        reason={approvalModal.reason}
+        submitting={approvalBusy}
+        onDecision={handleApprovalDecision}
+      />
+    </div>
+  );
+}

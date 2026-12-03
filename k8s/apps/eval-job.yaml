@@ -1,0 +1,43 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eval-harness
+  namespace: idea-validator
+  labels:
+    app: eval-harness
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: eval-harness
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: eval-harness
+          image: idea-validator/orchestrator:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - jobs.evaluation.eval_harness
+            - --baseline
+            - eval/results/baseline.json
+            - --output
+            - eval/results/latest_eval.json
+          envFrom:
+            - configMapRef:
+                name: idea-validator-config
+            - secretRef:
+                name: idea-validator-secrets
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false

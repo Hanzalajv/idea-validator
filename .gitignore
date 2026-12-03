@@ -21,6 +21,7 @@ models/
 
 # Node / UI
 node_modules/
+services/ui/node_modules/
 services/ui/dist/
 
 # Agent traces
