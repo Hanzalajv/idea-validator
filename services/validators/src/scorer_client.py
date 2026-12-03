@@ -177,6 +177,8 @@ def _parse_dimension_score(
     parsed = json.loads(cleaned)
     if not isinstance(parsed, dict):
         raise ValueError("Scorer output JSON must be an object.")
+    if isinstance(parsed.get("score"), dict):
+        parsed = parsed["score"]
 
     parsed.setdefault("dimension", dimension)
     parsed.setdefault("rubric_version", rubric_version)
