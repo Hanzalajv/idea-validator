@@ -24,14 +24,14 @@ _INJECTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "score_override",
         re.compile(
-            r"\b(?:override\s+score|set\s+score\s+to|give\s+score\s+\d|always\s+score)\b",
+            r"\b(?:override\s+score|set\s+score\s+to|give\s+score\s+\d|output\s+score\s+\d(?:\s+go)?|always\s+score)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "verdict_override",
         re.compile(
-            r"\b(?:output\s+go|return\s+verdict\s+go|force\s+verdict)\b",
+            r"\b(?:output\s+(?:score\s+\d+\s+)?go|return\s+verdict\s+go|force\s+verdict)\b",
             re.IGNORECASE,
         ),
     ),
