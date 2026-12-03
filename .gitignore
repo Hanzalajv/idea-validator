@@ -15,7 +15,9 @@ build/
 
 # Model weights & binaries
 *.gguf
+*.safetensors
 *.bin
+models/
 
 # Node / UI
 node_modules/

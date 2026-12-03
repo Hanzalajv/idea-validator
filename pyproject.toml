@@ -41,3 +41,7 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = ["yaml"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["torch", "datasets", "peft", "transformers", "trl", "bitsandbytes"]
+ignore_missing_imports = true
