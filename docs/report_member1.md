@@ -404,3 +404,221 @@ review and final joint sign-off remain outstanding.
 - [ ] **[INSERT SCREENSHOT: `kubectl get pods -n idea-validator` after a cluster is configured, plus the 33-resource kubeconform summary.]** The current environment has no Kubernetes context.
 - [ ] **[INSERT SCREENSHOT: Green GitHub Actions CI and nightly evaluation runs.]** No workflow-run screenshot was captured in this verification.
 - [ ] **[INSERT SCREENSHOT: Joint intentional merge-conflict PR and resolution, if the team creates that exercise.]** No such PR was verified or created by this task.
+
+## 9. Live End-to-End Multi-Service Integration (Mocks Disabled)
+
+To verify real cross-service integration without the `mocks` container, `idea-validator-mocks` was stopped (`docker compose stop mocks`) while PostgreSQL (`1,500` rows in `cards` across `github`, `hackernews`, and `reddit` after `alembic upgrade head`), Redis, and Qdrant (`1,500` points) remained up, and all eight FastAPI microservices (`8000`–`8005`, `8007`, `8008`) were launched over `127.0.0.1` HTTP using `.venv\Scripts\python.exe -m uvicorn`.
+
+> **Disclosure on LLM completions and observed M3–M11 evidence wiring:** Because `.env` holds the placeholder `LLM_API_KEY=your-llm-api-key` and repository source code was kept unmodified during this verification pass, M8/M9 (`LLM_BASE_URL` / `LLM_MODEL`) called a local deterministic OpenAI-compatible `/v1/chat/completions` responder (`e2e-local-stub`) with zero live API spend, while all eight FastAPI services ran live against PostgreSQL, Redis, and Qdrant. Additionally, on `POST /validate` and `POST /discover`, M3 (`services/orchestrator/src/workflows.py`) forwarded `config` without populating `config["evidence_sources"]` (`evidence_id -> platform`), so M11's cross-platform evidence gate recorded `0` mapped sources and returned `INSUFFICIENT_EVIDENCE` even though M9 scored the real KB items (`77.8/100`, `STABLE`, `confidence=0.84`). Direct `POST /verdict` also returned `INSUFFICIENT_EVIDENCE` (`79.0/100`, `STABLE`) because the top-4 vector hits used were all from `github` (`1 distinct platforms < min_platforms 2.0`), demonstrating M11's gate live against ingested KB data.
+
+### Service `/health` and `/ready` matrix (all 8 services)
+
+| Port | Service | `GET /health` | `GET /ready` | Exact `/ready` payload |
+|---|---|---|---|---|
+| `8000` | `gateway` (M2) | `200 OK` | `200 OK` | `{"status": "ready", "postgres": "ok", "redis": "ok"}` |
+| `8001` | `orchestrator` (M3) | `200 OK` | `200 OK` | `{"status": "ready", "rubrics_dir": "E:\\idea-validator\\rubrics"}` |
+| `8002` | `tools` (M4) | `200 OK` | `200 OK` | `{"status": "ready"}` |
+| `8003` | `kb` (M6) | `200 OK` | `200 OK` | `{"status": "ready"}` |
+| `8004` | `analyst` (M7) | `200 OK` | `200 OK` | `{"status": "ready"}` |
+| `8005` | `verdict` (M11) | `200 OK` | `200 OK` | `{"status": "ready"}` |
+| `8007` | `critic` (M12) | `200 OK` | `200 OK` | `{"status": "ready", "rubrics": {"demand_pain": "demand_pain@v1", "competition": "competition@v1", "differentiation": "differentiation@v1", "feasibility": "feasibility@v1", "risk": "risk@v1", "learning": "learning@v1"}}` |
+| `8008` | `agentops` (M13) | `200 OK` | `200 OK` | `{"status": "ready", "postgres": "ok", "traces_dir": "E:\\idea-validator\\traces"}` |
+
+### Captured live endpoint outputs
+
+1. **`POST http://127.0.0.1:8003/search` (M6 KB, `200 OK`)**
+
+```json
+{
+  "total": 4,
+  "items": [
+    {
+      "evidence_id": "ev_ingest_d9c3a9d054e9bbaf",
+      "card_id": "card_fixture_7852ed1d62e13ffb",
+      "source": "github",
+      "url": "https://fixture.invalid/github/acme-flaky-test-tracker/864",
+      "retrieved_at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "evidence_id": "ev_ingest_e83a1991099da6cd",
+      "card_id": "card_fixture_43a99aa8e07aac4a",
+      "source": "github",
+      "url": "https://fixture.invalid/github/acme-flaky-test-tracker/1119",
+      "retrieved_at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "evidence_id": "ev_ingest_b9efeb48948f0428",
+      "card_id": "card_fixture_ab8a9f22704fe99e",
+      "source": "github",
+      "url": "https://fixture.invalid/github/acme-flaky-test-tracker/963",
+      "retrieved_at": "2026-12-04T00:00:00Z"
+    },
+    {
+      "evidence_id": "ev_ingest_676cd4ebbc476de6",
+      "card_id": "card_fixture_9ea7e7217a28b277",
+      "source": "github",
+      "url": "https://fixture.invalid/github/acme-flaky-test-tracker/1494",
+      "retrieved_at": "2026-12-04T00:00:00Z"
+    }
+  ]
+}
+```
+
+2. **`GET http://127.0.0.1:8004/niches?limit=3` (M7 Analyst, `200 OK`)**
+
+```json
+{
+  "niches": [
+    {
+      "id": "niche_1b158839f8aa339e",
+      "name": "Ci",
+      "size": 1000,
+      "trend_slope": 0.7616,
+      "trend_label": "breakout",
+      "status": "crowded",
+      "gaps": [
+        "Recurring complaint: Synthetic fixture variation 482 derived from the github seed signal: A repository that groups flaky test failures across CI runs",
+        "Recurring complaint: Synthetic fixture variation 356 derived from the reddit seed signal: A Reddit post describes recurring time lost diagnosing flaky CI tests",
+        "Recurring complaint: The signal highlights an unmet need around reliability and team productivity"
+      ],
+      "trend_signal": 0.7616,
+      "card_count": 1000,
+      "freshness_score": 0.9749,
+      "platform_diversity": 2,
+      "source_count": 500,
+      "pain_intensity": 0.75,
+      "evidence_ids_count_truncated": 1000
+    }
+  ]
+}
+```
+
+3. **`POST http://127.0.0.1:8005/verdict` (M11 Verdict Engine direct call, `200 OK`)**
+
+```json
+{
+  "idea_id": "idea_e2e_verdict_1",
+  "version": 1,
+  "run_id": "run_e2e_m11_1",
+  "verdict": "INSUFFICIENT_EVIDENCE",
+  "stability": "STABLE",
+  "score": 79.0,
+  "confidence": 0.85,
+  "weakest_dimension": "competition",
+  "gates": {
+    "evidence": "fail",
+    "feasibility": "pass",
+    "risk": "pass",
+    "duplicate": "pass",
+    "details": {
+      "evidence": "4 unique cited evidence sources across 1 distinct platforms; confidence 0.85 (minimum 0.50)",
+      "risk": "Risk score 3.90; required at least 2.00",
+      "feasibility": "Feasibility score 4.10; profile-adjusted floor 2.00 for 240 available team-hours",
+      "demand": "pass: demand/pain score 4.20; required at least 2.00",
+      "duplicate": "No duplicate gate is configured."
+    }
+  },
+  "sensitivity": { "runs": 24, "flipped": 0, "flipped_by": [] }
+}
+```
+
+4. **`POST http://127.0.0.1:8001/validate` (M3 Orchestrator full validation workflow, `200 OK`)**
+
+```json
+{
+  "run_id": "run_e2e_validate_001",
+  "status": "completed",
+  "traces_emitted": 8,
+  "verdict": {
+    "idea_id": "idea_e2e_validate_1",
+    "run_id": "run_e2e_validate_001",
+    "verdict": "INSUFFICIENT_EVIDENCE",
+    "stability": "STABLE",
+    "score": 77.8,
+    "confidence": 0.84,
+    "weakest_dimension": "competition",
+    "gates": {
+      "evidence": "fail",
+      "feasibility": "pass",
+      "risk": "pass",
+      "duplicate": "pass",
+      "details": {
+        "evidence": "0 unique cited evidence sources across 0 distinct platforms; confidence 0.84 (minimum 0.50)",
+        "risk": "Risk score 3.90; required at least 2.00",
+        "feasibility": "Feasibility score 4.10; profile-adjusted floor 2.00 for 240 available team-hours",
+        "demand": "pass: demand/pain score 4.20; required at least 2.00",
+        "duplicate": "No duplicate gate is configured."
+      }
+    },
+    "sensitivity": { "runs": 24, "flipped": 0, "flipped_by": [] }
+  }
+}
+```
+
+5. **`POST http://127.0.0.1:8001/discover` (M3 Orchestrator discovery + debate + validation workflow, `200 OK`)**
+
+```json
+{
+  "run_id": "run_e2e_discover_001",
+  "status": "completed",
+  "debate": {
+    "rounds_executed": 2,
+    "surviving_ideas": [
+      {
+        "idea_id": "disc_idea_1",
+        "title": "Pytest Flaky Test Root-Cause Clusterer",
+        "niche": "Ci",
+        "evidence_ids": ["ev_ingest_d9c3a9d054e9bbaf", "ev_ingest_e83a1991099da6cd"]
+      }
+    ],
+    "dropped_ideas": [
+      { "idea_id": "disc_idea_2", "title": "Generic Diff Bot", "niche": "Ci" }
+    ]
+  },
+  "ranked_ideas": [
+    {
+      "idea_id": "disc_idea_1",
+      "status": "completed",
+      "reason": "INSUFFICIENT_EVIDENCE (77.8/100, STABLE)",
+      "score": 77.8,
+      "confidence": 0.84
+    }
+  ]
+}
+```
+
+6. **`GET http://127.0.0.1:8008/metrics` and `GET http://127.0.0.1:8008/runs/run_e2e_validate_001/trace` (M13 AgentOps, both `200 OK`)**
+   Note that M13 exposes run traces at `GET /runs/{run_id}/trace` (not `/traces/{run_id}`).
+
+```json
+{
+  "metrics": {
+    "total_runs": 2,
+    "cost_per_verdict_avg": 0.000405,
+    "latency_ms_by_agent": {
+      "kb": 0.0,
+      "orchestrator": 0.0,
+      "validator.competition": 280.5,
+      "validator.demand_pain": 427.75,
+      "validator.differentiation": 226.75,
+      "validator.feasibility": 169.0,
+      "validator.learning": 125.0,
+      "validator.risk": 411.0
+    },
+    "cache_hit_rate": 0.0,
+    "fallback_count": 0,
+    "approval_count": 0,
+    "blocked_injection_count": 0
+  },
+  "trace_summary": {
+    "run_id": "run_e2e_validate_001",
+    "steps_persisted_in_postgres": 16,
+    "steps_per_execution": 8,
+    "step_order": [
+      "step 1: kb / tool_call (kb.search, retrieved=10)",
+      "steps 2-7: validator.{demand_pain,competition,differentiation,feasibility,risk,learning} / llm_call (llm_fallback)",
+      "step 8: orchestrator / decision (verdict=INSUFFICIENT_EVIDENCE score=77.8)"
+    ]
+  }
+}
+```
