@@ -1,0 +1,108 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ingestion
+  namespace: idea-validator
+  labels:
+    app: ingestion
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app: ingestion
+    spec:
+      backoffLimit: 1
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: ingestion
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+          containers:
+            - name: ingestion
+              image: idea-validator/kb:latest
+              imagePullPolicy: IfNotPresent
+              command:
+                - python
+                - -m
+                - jobs.ingestion.ingest
+                - --source
+                - fixture
+                - --target
+                - "1500"
+              envFrom:
+                - configMapRef:
+                    name: idea-validator-config
+                - secretRef:
+                    name: idea-validator-secrets
+              resources:
+                requests:
+                  cpu: "250m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "1"
+                  memory: "1Gi"
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                allowPrivilegeEscalation: false
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ingestion-manual
+  namespace: idea-validator
+  labels:
+    app: ingestion
+spec:
+  suspend: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 7200
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: ingestion-manual
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: ingestion
+          image: idea-validator/kb:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - jobs.ingestion.ingest
+            - --source
+            - fixture
+            - --target
+            - "1500"
+          envFrom:
+            - configMapRef:
+                name: idea-validator-config
+            - secretRef:
+                name: idea-validator-secrets
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false

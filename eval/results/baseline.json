@@ -1,0 +1,8 @@
+{
+  "total_cases": 4,
+  "schema_validity_rate": 1.0,
+  "evidence_citation_rate": 1.0,
+  "abstention_rate": 1.0,
+  "avg_latency_ms": 570.639,
+  "cost_per_verdict_usd": 0.00025
+}

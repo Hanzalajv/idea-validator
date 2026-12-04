@@ -1,0 +1,51 @@
+name: Nightly Evaluation
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Run evaluation harness
+        run: >-
+          python -m jobs.evaluation.eval_harness
+          --baseline eval/results/baseline.json
+          --output eval/results/nightly_eval.json
+
+      - name: Generate drift report
+        run: >-
+          python -m jobs.evaluation.drift_report
+          --source sample
+          --output eval/results/nightly_drift_report.json
+          --md-output eval/results/nightly_drift_report.md
+
+      - name: Upload evaluation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-evaluation-reports
+          path: |
+            eval/results/nightly_eval.json
+            eval/results/nightly_drift_report.json
+            eval/results/nightly_drift_report.md
+          if-no-files-found: warn
+          retention-days: 30
