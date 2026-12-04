@@ -1,0 +1,284 @@
+{
+  "llm_mode": "local_deterministic_openai_stub",
+  "mocks_disabled": true,
+  "health_ready": [
+    {
+      "port": 8000,
+      "service": "gateway",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready",
+        "postgres": "ok",
+        "redis": "ok"
+      }
+    },
+    {
+      "port": 8001,
+      "service": "orchestrator",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready",
+        "rubrics_dir": "E:\\idea-validator\\rubrics"
+      }
+    },
+    {
+      "port": 8002,
+      "service": "tools",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready"
+      }
+    },
+    {
+      "port": 8003,
+      "service": "kb",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready"
+      }
+    },
+    {
+      "port": 8004,
+      "service": "analyst",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready"
+      }
+    },
+    {
+      "port": 8005,
+      "service": "verdict",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready"
+      }
+    },
+    {
+      "port": 8007,
+      "service": "critic",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready",
+        "rubrics": {
+          "demand_pain": "demand_pain@v1",
+          "competition": "competition@v1",
+          "differentiation": "differentiation@v1",
+          "feasibility": "feasibility@v1",
+          "risk": "risk@v1",
+          "learning": "learning@v1"
+        }
+      }
+    },
+    {
+      "port": 8008,
+      "service": "agentops",
+      "health_status": 200,
+      "ready_status": 200,
+      "ready_body": {
+        "status": "ready",
+        "postgres": "ok",
+        "traces_dir": "E:\\idea-validator\\traces"
+      }
+    }
+  ],
+  "TC-1_auth_profile": {
+    "passed": true,
+    "user_id": "11654b97-3183-4a5a-b02a-e08322cf87ef",
+    "budget_cap_usd": 50.0,
+    "profile": {
+      "user_id": "11654b97-3183-4a5a-b02a-e08322cf87ef",
+      "skills": [
+        "python",
+        "react",
+        "postgres"
+      ],
+      "weeks_available": 8,
+      "hours_per_week": 12,
+      "team_size": 1,
+      "compute": "laptop",
+      "goal": "startup",
+      "interests": [
+        "devtools",
+        "ci"
+      ]
+    }
+  },
+  "TC-2_validate_go": {
+    "passed": true,
+    "run_id": "run_tc2_0efd9dd3",
+    "verdict": "GO",
+    "stability": "STABLE",
+    "score": 81.4,
+    "confidence": 0.85,
+    "gates": {
+      "evidence": "pass",
+      "feasibility": "pass",
+      "risk": "pass",
+      "duplicate": "pass",
+      "details": {
+        "evidence": "5 unique cited evidence sources across 3 distinct platforms; confidence 0.85 (minimum 0.50)",
+        "risk": "Risk score 4.00; required at least 2.00",
+        "feasibility": "Feasibility score 4.20; profile-adjusted floor 2.25 for 96 available team-hours",
+        "demand": "pass: demand/pain score 4.30; required at least 2.00",
+        "duplicate": "No duplicate gate is configured."
+      }
+    },
+    "evidence_count": 10,
+    "dimension_scores": [
+      {
+        "dimension": "demand_pain",
+        "score": 4.3
+      },
+      {
+        "dimension": "competition",
+        "score": 3.7
+      },
+      {
+        "dimension": "differentiation",
+        "score": 4.1
+      },
+      {
+        "dimension": "feasibility",
+        "score": 4.2
+      },
+      {
+        "dimension": "risk",
+        "score": 4.0
+      },
+      {
+        "dimension": "learning",
+        "score": 4.1
+      }
+    ]
+  },
+  "TC-3_validate_nogo_pivot": {
+    "passed": true,
+    "run_id": "run_tc3_1422633e",
+    "verdict": "NO-GO",
+    "stability": "STABLE",
+    "score": 51.3,
+    "gates": {
+      "evidence": "pass",
+      "feasibility": "fail",
+      "risk": "pass",
+      "duplicate": "pass",
+      "details": {
+        "evidence": "5 unique cited evidence sources across 2 distinct platforms; confidence 0.80 (minimum 0.50)",
+        "risk": "Risk score 2.10; required at least 2.00",
+        "feasibility": "Feasibility score 1.60; profile-adjusted floor 2.25 for 48 available team-hours",
+        "demand": "pass: demand/pain score 3.60; required at least 2.00",
+        "duplicate": "No duplicate gate is configured."
+      }
+    }
+  },
+  "TC-4_validate_insufficient": {
+    "passed": true,
+    "run_id": "run_tc4_5edc5619",
+    "verdict": "INSUFFICIENT_EVIDENCE",
+    "score": 0.0,
+    "gates": {
+      "evidence": "fail",
+      "feasibility": "fail",
+      "risk": "fail",
+      "duplicate": "pass",
+      "details": {
+        "evidence": "0 unique cited evidence sources across 0 distinct platforms; confidence 0.00 (minimum 0.50)",
+        "risk": "Risk score 0.00; required at least 2.00",
+        "feasibility": "Feasibility score 0.00; profile-adjusted floor 2.25 for 96 available team-hours",
+        "demand": "fail: demand/pain score 0.00; required at least 2.00",
+        "duplicate": "No duplicate gate is configured."
+      }
+    }
+  },
+  "TC-5_whatif_v2": {
+    "passed": true,
+    "run_id": "run_tc5_12b921da",
+    "version": 2,
+    "rerun_dimensions": [
+      "feasibility"
+    ],
+    "prior_verdict": "NO-GO",
+    "prior_score": 51.3,
+    "new_verdict": "PIVOT",
+    "new_score": 55.8,
+    "score_diff": 4.5,
+    "verdict_changed": true,
+    "new_gates": {
+      "evidence": "pass",
+      "feasibility": "pass",
+      "risk": "pass",
+      "duplicate": "pass",
+      "details": {
+        "evidence": "7 unique cited evidence sources across 2 distinct platforms; confidence 0.80 (minimum 0.50)",
+        "risk": "Risk score 2.10; required at least 2.00",
+        "feasibility": "Feasibility score 3.10; profile-adjusted floor 2.00 for 100 available team-hours",
+        "demand": "pass: demand/pain score 3.60; required at least 2.00",
+        "duplicate": "No duplicate gate is configured."
+      }
+    }
+  },
+  "TC-6_discover_agentops": {
+    "passed": true,
+    "discover_run_id": "run_tc6_26fa3044",
+    "live_niches_returned": 2,
+    "debate": {
+      "rounds_executed": 1,
+      "surviving_ids": [
+        "disc_idea_1",
+        "disc_idea_2"
+      ],
+      "dropped_ids": []
+    },
+    "ranked_ideas": [
+      {
+        "idea_id": "disc_idea_1",
+        "title": "Pytest Flaky Test Root-Cause Clusterer",
+        "verdict": "GO",
+        "score": 81.4
+      },
+      {
+        "idea_id": "disc_idea_2",
+        "title": "Generic Diff Notification Bot",
+        "verdict": "GO",
+        "score": 81.4
+      }
+    ],
+    "agentops_metrics": {
+      "total_runs": 13,
+      "cost_per_verdict_avg": 0.000287,
+      "latency_ms_by_agent": {
+        "kb": 0.0,
+        "orchestrator": 0.0,
+        "validator.competition": 404.13,
+        "validator.demand_pain": 527.67,
+        "validator.differentiation": 326.93,
+        "validator.feasibility": 266.4,
+        "validator.learning": 209.86,
+        "validator.risk": 492.36
+      },
+      "cache_hit_rate": 0.0,
+      "fallback_count": 0,
+      "approval_count": 0,
+      "blocked_injection_count": 0
+    },
+    "tc2_trace_run_id": "run_tc2_0efd9dd3",
+    "tc2_trace_steps_count": 8,
+    "tc2_trace_agents": [
+      "kb",
+      "validator.demand_pain",
+      "validator.competition",
+      "validator.differentiation",
+      "validator.feasibility",
+      "validator.risk",
+      "validator.learning",
+      "orchestrator"
+    ]
+  }
+}

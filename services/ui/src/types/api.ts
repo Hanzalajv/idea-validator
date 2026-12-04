@@ -195,6 +195,7 @@ export interface ValidateOutcome {
   status: "completed" | "needs_clarification" | "rejected" | "declined" | "failed";
   verdict: Verdict | null;
   clarifying_questions: string[];
+  evidence?: EvidenceItem[];
   error: string | null;
   traces_emitted: number;
 }

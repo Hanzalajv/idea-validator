@@ -49,7 +49,7 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
   const [challengingDim, setChallengingDim] = useState<DimensionName | null>(null);
   const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [evidence] = useState<EvidenceItem[]>([]);
+  const [evidence, setEvidence] = useState<EvidenceItem[]>([]);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
 
@@ -72,6 +72,7 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
     setChallengeNotice(null);
     setWhatIfOutcome(null);
     setVerdict(null);
+    setEvidence([]);
     setClarifyingQuestions([]);
     setEvents([]);
     setSpentUsd(0);
@@ -93,6 +94,7 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
         const outcome = started as ValidateOutcome;
         setRunStatus(outcome.status);
         setVerdict(outcome.verdict);
+        setEvidence(outcome.evidence ?? []);
         setClarifyingQuestions(outcome.clarifying_questions);
         return;
       }
@@ -120,6 +122,7 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
           const result = summary.result as ValidateOutcome | null;
           if (result) {
             setVerdict(result.verdict);
+            setEvidence(result.evidence ?? []);
             setClarifyingQuestions(result.clarifying_questions ?? []);
             if (result.error) {
               setErrorMessage(result.error);

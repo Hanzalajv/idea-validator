@@ -17,14 +17,18 @@ class Settings:
 
     agentops_url: str
     rubrics_dir: Path
+    cors_origins: tuple[str, ...] = ("*",)
 
     @classmethod
     def from_env(cls) -> Settings:
         """Load Critic settings from environment variables."""
         raw_rubrics_dir = os.getenv("RUBRICS_DIR", "./rubrics").strip() or "./rubrics"
+        raw_origins = os.getenv("CORS_ORIGINS", "*")
+        origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
         return cls(
             agentops_url=os.getenv("AGENTOPS_URL", "").strip(),
             rubrics_dir=Path(raw_rubrics_dir),
+            cors_origins=origins,
         )
 
 

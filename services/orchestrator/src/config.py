@@ -29,11 +29,14 @@ class Settings:
     default_run_budget_usd: float
     rubrics_dir: Path
     http_timeout_seconds: float
+    cors_origins: tuple[str, ...] = ("*",)
 
     @classmethod
     def from_env(cls) -> Settings:
         """Load Orchestrator settings from environment variables."""
         raw_rubrics = os.getenv("RUBRICS_DIR", "./rubrics").strip() or "./rubrics"
+        raw_origins = os.getenv("CORS_ORIGINS", "*")
+        origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
         return cls(
             kb_url=os.getenv("KB_URL", "").strip(),
             analyst_url=os.getenv("ANALYST_URL", "").strip(),
@@ -51,6 +54,7 @@ class Settings:
             ),
             rubrics_dir=Path(raw_rubrics),
             http_timeout_seconds=float(os.getenv("ORCHESTRATOR_TIMEOUT_SECONDS", "15.0")),
+            cors_origins=origins,
         )
 
 

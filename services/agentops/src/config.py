@@ -17,14 +17,18 @@ class Settings:
 
     database_url: str
     traces_dir: Path
+    cors_origins: tuple[str, ...] = ("*",)
 
     @classmethod
     def from_env(cls) -> Settings:
         """Load AgentOps settings from environment variables."""
         raw_dir = os.getenv("TRACES_DIR", "./traces").strip() or "./traces"
+        raw_origins = os.getenv("CORS_ORIGINS", "*")
+        origins = tuple(o.strip() for o in raw_origins.split(",") if o.strip()) or ("*",)
         return cls(
             database_url=os.getenv("DATABASE_URL", "").strip(),
             traces_dir=Path(raw_dir),
+            cors_origins=origins,
         )
 
 
