@@ -9,6 +9,7 @@ from typing import Annotated, cast
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -54,6 +55,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Idea Validator AgenticOps (M13)",
         version="0.1.0",
         description="Structured JSONL tracing, metrics aggregation, and deterministic replay.",
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(resolved_settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
     application.state.settings = resolved_settings
 

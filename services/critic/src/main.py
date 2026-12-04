@@ -6,6 +6,7 @@ from typing import Annotated, cast
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 
 from libs.schemas import ClaimCheckRequest, ClaimCheckResponse
 from services.critic.src.claim_checker import (
@@ -37,6 +38,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Idea Validator Critic & Guardrails (M12)",
         version="0.1.0",
         description="Rubric validation, claim/citation checking, challenge math, and guardrails.",
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(resolved_settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
     application.state.settings = resolved_settings
 

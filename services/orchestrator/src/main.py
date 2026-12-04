@@ -8,6 +8,7 @@ from typing import Annotated, Any, cast
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
@@ -62,6 +63,13 @@ def create_app(
         title="Idea Validator Orchestrator (M3)",
         version="0.1.0",
         description="Validate, Discover, and What-If v2 orchestration with U4 approvals and SSE.",
+    )
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(resolved_settings.cors_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
     application.state.settings = resolved_settings
     application.state.clients = resolved_clients

@@ -177,9 +177,15 @@ class FakeAgentOpsClient:
 
 
 class RecordingScorerClient:
-    def __init__(self, score_by_dim: dict[DimensionName, float] | None = None) -> None:
+    def __init__(
+        self,
+        score_by_dim: dict[DimensionName, float] | None = None,
+        *,
+        cite_all: bool = False,
+    ) -> None:
         self.called_dimensions: list[DimensionName] = []
         self._scores = score_by_dim or {}
+        self._cite_all = cite_all
 
     async def score(
         self,
@@ -194,7 +200,14 @@ class RecordingScorerClient:
         _ = (idea, profile)
         self.called_dimensions.append(dimension)
         val = self._scores.get(dimension, 4.0)
-        ev_ids = [evidence[0].evidence_id] if evidence else []
+        if evidence:
+            ev_ids = (
+                [item.evidence_id for item in evidence]
+                if self._cite_all
+                else [evidence[0].evidence_id]
+            )
+        else:
+            ev_ids = []
         return ScorerResult(
             score=DimensionScore(
                 dimension=dimension,
@@ -482,3 +495,100 @@ async def test_whatif_v2_calls_only_affected_scorer() -> None:
         assert body["rerun_dimensions"] == ["feasibility"]
         assert scorer.called_dimensions == ["feasibility"]
         assert len(scorer.called_dimensions) == 1
+
+
+@pytest.mark.asyncio
+async def test_validate_forwards_multiplatform_evidence_sources_to_verdict() -> None:
+    """Ensure M3 forwards evidence_sources so real M11 passes the evidence gate."""
+    from services.orchestrator.src.clients import VerdictClient
+    from services.verdict.src.config import Settings as VerdictSettings
+    from services.verdict.src.main import create_app as create_verdict_app
+
+    multi_platform_evidence = [
+        EvidenceItem(
+            evidence_id="ev_gh_multi_1",
+            card_id="card_gh_1",
+            quote="Flaky CI test tracker repository hits 1,200 stars.",
+            source="github",
+            url="https://github.com/example/flaky-ci",
+            retrieved_at="2026-12-04T00:00:00Z",
+        ),
+        EvidenceItem(
+            evidence_id="ev_hn_multi_2",
+            card_id="card_hn_2",
+            quote="Ask HN: Engineers spend hours chasing intermittent pytest flakes.",
+            source="hackernews",
+            url="https://news.ycombinator.com/item?id=202",
+            retrieved_at="2026-12-04T00:00:01Z",
+        ),
+        EvidenceItem(
+            evidence_id="ev_rd_multi_3",
+            card_id="card_rd_3",
+            quote="r/devops thread complaining about flaky builds in GitHub Actions.",
+            source="reddit",
+            url="https://reddit.com/r/devops/comments/abc123",
+            retrieved_at="2026-12-04T00:00:02Z",
+        ),
+    ]
+
+    verdict_app = create_verdict_app(VerdictSettings(agentops_url=""))
+    verdict_http = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=verdict_app),
+        base_url="http://verdict.local",
+    )
+    clients = ServiceClients(
+        kb=FakeKBClient(items=multi_platform_evidence),
+        analyst=FakeAnalystClient(),
+        verdict=VerdictClient("http://verdict.local", http_client=verdict_http),
+        critic=LocalCriticClient(),
+        agentops=FakeAgentOpsClient(),
+        scorer=RecordingScorerClient(
+            score_by_dim={
+                "demand_pain": 4.3,
+                "competition": 3.6,
+                "differentiation": 4.1,
+                "feasibility": 4.2,
+                "risk": 4.0,
+                "learning": 4.0,
+            },
+            cite_all=True,
+        ),
+        ideation_llm=ScriptedIdeationLLM(empty_challenge=True),
+    )
+    app = create_app(_make_settings(), clients=clients)
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://test",
+        ) as ac:
+            resp = await ac.post(
+                "/validate",
+                json={
+                    "idea_id": "idea_multi_1",
+                    "idea_text": (
+                        "Pytest Flaky Test Root-Cause Clusterer for small engineering teams."
+                    ),
+                    "profile": _sample_profile(),
+                    "run_id": "run_val_multiplatform",
+                },
+            )
+            assert resp.status_code == 200
+            body = resp.json()
+            assert body["status"] == "completed"
+            verdict = Verdict.model_validate(body["verdict"])
+            assert verdict.gates.evidence == "pass"
+            assert verdict.verdict == "GO"
+            assert len(body["evidence"]) == 3
+
+            cors_resp = await ac.options(
+                "/validate",
+                headers={
+                    "Origin": "http://127.0.0.1:5173",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+            assert cors_resp.status_code == 200
+            assert "access-control-allow-origin" in cors_resp.headers
+    finally:
+        await verdict_http.aclose()

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -73,6 +74,7 @@ class ValidateOutcome(BaseModel):
     ]
     verdict: Verdict | None = None
     clarifying_questions: list[str] = Field(default_factory=list)
+    evidence: list[EvidenceItem] = Field(default_factory=list)
     error: str | None = None
     traces_emitted: int = 0
 
@@ -311,6 +313,60 @@ async def _sanitize_evidence(
     return sanitized_items
 
 
+def _build_evidence_sources(evidence: Sequence[EvidenceItem]) -> dict[str, str]:
+    """Map evidence IDs to normalized platform names for M11 evidence gate checks."""
+    return {
+        item.evidence_id: item.source.strip().casefold()
+        for item in evidence
+        if item.evidence_id.strip() and item.source.strip()
+    }
+
+
+async def _retrieve_diverse_evidence(
+    kb_client: Any,
+    *,
+    query: str,
+    top_k: int = 10,
+) -> list[EvidenceItem]:
+    """Retrieve KB evidence, ensuring >=2 platforms when available in the KB."""
+    search_resp = await kb_client.search(SearchRequest(query=query, top_k=top_k))
+    items: list[EvidenceItem] = list(search_resp.items)
+    seen_ids = {item.evidence_id for item in items}
+    present_platforms = {
+        item.source.strip().casefold() for item in items if item.source.strip()
+    }
+    if not items or len(present_platforms) >= 2:
+        return items
+
+    supplementary: list[EvidenceItem] = []
+    for platform in ("reddit", "hackernews", "github"):
+        if platform in present_platforms:
+            continue
+        try:
+            extra_resp = await kb_client.search(
+                SearchRequest(
+                    query=query,
+                    filters={"source": platform},
+                    top_k=min(4, top_k),
+                )
+            )
+        except DownstreamError:
+            continue
+        for item in extra_resp.items:
+            if item.evidence_id not in seen_ids:
+                seen_ids.add(item.evidence_id)
+                supplementary.append(item)
+                if item.source.strip():
+                    present_platforms.add(item.source.strip().casefold())
+
+    if not supplementary:
+        return items
+
+    # Interleave supplementary platform items near the front while keeping total <= top_k.
+    keep_primary = max(1, top_k - len(supplementary))
+    return (items[:keep_primary] + supplementary)[:top_k]
+
+
 async def run_validate(
     *,
     body: ValidateRequestBody,
@@ -385,8 +441,9 @@ async def run_validate(
     raw_evidence: list[EvidenceItem] = []
     kb_timed_out = False
     try:
-        search_resp = await clients.kb.search(SearchRequest(query=clean_idea, top_k=10))
-        raw_evidence = list(search_resp.items)
+        raw_evidence = await _retrieve_diverse_evidence(
+            clients.kb, query=clean_idea, top_k=10
+        )
         await _emit_trace(
             clients=clients,
             run_manager=run_manager,
@@ -505,13 +562,18 @@ async def run_validate(
         step="compute_verdict",
         payload={"scores_count": len(scores)},
     )
+    evidence_sources = _build_evidence_sources(sanitized_evidence)
     verdict_req = VerdictRequest(
         idea_id=body.idea_id,
         version=body.version,
         run_id=run_id,
         scores=scores,
         profile=body.profile,
-        config={"kb_timed_out": kb_timed_out, "evidence_count": len(sanitized_evidence)},
+        config={
+            "kb_timed_out": kb_timed_out,
+            "evidence_count": len(sanitized_evidence),
+            "evidence_sources": evidence_sources,
+        },
     )
     try:
         verdict_obj = await clients.verdict.verdict(verdict_req)
@@ -584,7 +646,10 @@ async def run_validate(
                         run_id=run_id,
                         scores=scores,
                         profile=body.profile,
-                        config={"challenged": True},
+                        config={
+                            "challenged": True,
+                            "evidence_sources": evidence_sources,
+                        },
                     )
                 )
 
@@ -605,6 +670,7 @@ async def run_validate(
         run_id=run_id,
         status="completed",
         verdict=verdict_obj,
+        evidence=sanitized_evidence,
         traces_emitted=traces_count,
     )
     run_manager.finish_run(
@@ -636,8 +702,9 @@ async def run_discover(
     niches = await clients.analyst.get_niches()
     query_text = body.query.strip() or ", ".join(body.profile.interests) or "developer tools"
     try:
-        kb_resp = await clients.kb.search(SearchRequest(query=query_text, top_k=10))
-        raw_evidence = list(kb_resp.items)
+        raw_evidence = await _retrieve_diverse_evidence(
+            clients.kb, query=query_text, top_k=10
+        )
     except DownstreamError:
         raw_evidence = []
 
@@ -843,7 +910,11 @@ async def run_whatif(
             run_id=run_id,
             scores=merged_scores,
             profile=body.profile,
-            config={"whatif_change": body.change, "rerun_dimensions": affected},
+            config={
+                "whatif_change": body.change,
+                "rerun_dimensions": affected,
+                "evidence_sources": _build_evidence_sources(body.evidence),
+            },
         )
     )
 
