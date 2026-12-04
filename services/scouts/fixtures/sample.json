@@ -1,0 +1,79 @@
+{
+  "items": [
+    {
+      "card": {
+        "id": "card_reddit_fixture_1",
+        "name": "Small teams struggle to track flaky tests",
+        "summary": "A Reddit post describes recurring time lost diagnosing flaky CI tests.",
+        "problem": "A Reddit post describes recurring time lost diagnosing flaky CI tests.",
+        "customer": "r/devops",
+        "niche_tags": ["reddit", "devops"],
+        "stage": "unknown",
+        "funding_usd": null,
+        "source": "reddit",
+        "url": "https://www.reddit.com/r/devops/comments/fixture1/flaky_tests/",
+        "published_at": "2026-12-01T10:00:00Z",
+        "fetched_at": "2026-12-04T00:00:00Z",
+        "text": "A Reddit post describes recurring time lost diagnosing flaky CI tests."
+      },
+      "evidence": {
+        "evidence_id": "ev_reddit_fixture_1",
+        "card_id": "card_reddit_fixture_1",
+        "quote": "A Reddit post describes recurring time lost diagnosing flaky CI tests.",
+        "source": "reddit",
+        "url": "https://www.reddit.com/r/devops/comments/fixture1/flaky_tests/",
+        "retrieved_at": "2026-12-04T00:00:00Z"
+      }
+    },
+    {
+      "card": {
+        "id": "card_hn_fixture_1",
+        "name": "Ask HN: How do you debug flaky tests?",
+        "summary": "Developers compare ways to find flaky tests across repeated builds.",
+        "problem": "Developers compare ways to find flaky tests across repeated builds.",
+        "customer": "fixture-user",
+        "niche_tags": ["hackernews"],
+        "stage": "unknown",
+        "funding_usd": null,
+        "source": "hackernews",
+        "url": "https://news.ycombinator.com/item?id=fixture2",
+        "published_at": "2026-12-02T10:00:00Z",
+        "fetched_at": "2026-12-04T00:00:00Z",
+        "text": "Developers compare ways to find flaky tests across repeated builds."
+      },
+      "evidence": {
+        "evidence_id": "ev_hn_fixture_1",
+        "card_id": "card_hn_fixture_1",
+        "quote": "Developers compare ways to find flaky tests across repeated builds.",
+        "source": "hackernews",
+        "url": "https://news.ycombinator.com/item?id=fixture2",
+        "retrieved_at": "2026-12-04T00:00:00Z"
+      }
+    },
+    {
+      "card": {
+        "id": "card_github_fixture_1",
+        "name": "acme/flaky-test-tracker",
+        "summary": "A repository that groups flaky test failures across CI runs.",
+        "problem": "A repository that groups flaky test failures across CI runs.",
+        "customer": "acme",
+        "niche_tags": ["testing", "ci"],
+        "stage": "launched",
+        "funding_usd": null,
+        "source": "github",
+        "url": "https://github.com/acme/flaky-test-tracker",
+        "published_at": "2026-12-03T10:00:00Z",
+        "fetched_at": "2026-12-04T00:00:00Z",
+        "text": "A repository that groups flaky test failures across CI runs."
+      },
+      "evidence": {
+        "evidence_id": "ev_github_fixture_1",
+        "card_id": "card_github_fixture_1",
+        "quote": "A repository that groups flaky test failures across CI runs.",
+        "source": "github",
+        "url": "https://github.com/acme/flaky-test-tracker",
+        "retrieved_at": "2026-12-04T00:00:00Z"
+      }
+    }
+  ]
+}
