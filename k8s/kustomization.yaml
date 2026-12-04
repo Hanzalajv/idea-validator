@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - base/namespace.yaml
+  - base/configmap.yaml
+  - base/secret-template.yaml
+  - base/postgres.yaml
+  - base/redis.yaml
+  - base/qdrant.yaml
+  - apps/agentops.yaml
+  - apps/critic.yaml
+  - apps/eval-job.yaml
+  - apps/gateway.yaml
+  - apps/orchestrator.yaml
+  - apps/scorer.yaml
+  - apps/ui.yaml
+  - apps/verdict.yaml
+  - apps/tools.yaml
+  - apps/kb.yaml
+  - apps/analyst.yaml
+  - apps/ingestion-job.yaml
