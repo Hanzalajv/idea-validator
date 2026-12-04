@@ -1,0 +1,115 @@
+{
+  "evaluation_type": "policy-calibration",
+  "interpretation": "Synthetic deterministic cases validate M11 policy branches; they are not labeled production outcomes or a market-performance benchmark.",
+  "source_fixture": "eval/verdict/m11_calibration_cases.json",
+  "class_order": [
+    "GO",
+    "PIVOT",
+    "NO-GO",
+    "INSUFFICIENT_EVIDENCE"
+  ],
+  "matrix_rows": "expected_label",
+  "matrix_columns": "predicted_label",
+  "confusion_matrix": {
+    "GO": {
+      "GO": 2,
+      "PIVOT": 0,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "PIVOT": {
+      "GO": 0,
+      "PIVOT": 1,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "NO-GO": {
+      "GO": 0,
+      "PIVOT": 0,
+      "NO-GO": 1,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "INSUFFICIENT_EVIDENCE": {
+      "GO": 0,
+      "PIVOT": 0,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 1
+    }
+  },
+  "metrics": {
+    "case_count": 5,
+    "correct_count": 5,
+    "accuracy": 1.0,
+    "per_label": {
+      "GO": {
+        "support": 2,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "PIVOT": {
+        "support": 1,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "NO-GO": {
+        "support": 1,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "INSUFFICIENT_EVIDENCE": {
+        "support": 1,
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    }
+  },
+  "cases": [
+    {
+      "case_id": "clear_go",
+      "expected": "GO",
+      "predicted": "GO",
+      "score": 90.0,
+      "stability": "STABLE",
+      "flipped_by": [],
+      "http_status": 200
+    },
+    {
+      "case_id": "pivot_band",
+      "expected": "PIVOT",
+      "predicted": "PIVOT",
+      "score": 60.0,
+      "stability": "STABLE",
+      "flipped_by": [],
+      "http_status": 200
+    },
+    {
+      "case_id": "below_score_threshold",
+      "expected": "NO-GO",
+      "predicted": "NO-GO",
+      "score": 40.0,
+      "stability": "STABLE",
+      "flipped_by": [],
+      "http_status": 200
+    },
+    {
+      "case_id": "insufficient_platform_diversity",
+      "expected": "INSUFFICIENT_EVIDENCE",
+      "predicted": "INSUFFICIENT_EVIDENCE",
+      "score": 90.0,
+      "stability": "STABLE",
+      "flipped_by": [],
+      "http_status": 200
+    },
+    {
+      "case_id": "go_score_borderline_stability",
+      "expected": "GO",
+      "predicted": "GO",
+      "score": 74.3,
+      "stability": "BORDERLINE",
+      "flipped_by": [
+        "risk"
+      ],
+      "http_status": 200
+    }
+  ]
+}
