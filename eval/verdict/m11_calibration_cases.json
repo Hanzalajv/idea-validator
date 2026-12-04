@@ -1,0 +1,87 @@
+{
+  "evaluation_type": "policy-calibration",
+  "interpretation": "Synthetic deterministic cases validate M11 policy branches; they are not labeled production outcomes or a market-performance benchmark.",
+  "profile": {
+    "user_id": "m11_calibration",
+    "skills": ["python"],
+    "weeks_available": 12,
+    "hours_per_week": 15,
+    "team_size": 2,
+    "compute": "laptop",
+    "goal": "startup",
+    "interests": ["developer-tools"]
+  },
+  "evidence_sources": {
+    "ev_calibration_hn": "hackernews",
+    "ev_calibration_reddit": "reddit",
+    "ev_calibration_github": "github"
+  },
+  "cases": [
+    {
+      "case_id": "clear_go",
+      "expected_label": "GO",
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 4.5,
+        "differentiation": 4.5,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 4.5
+      },
+      "evidence_platforms": ["hackernews", "reddit", "github"]
+    },
+    {
+      "case_id": "pivot_band",
+      "expected_label": "PIVOT",
+      "scores": {
+        "demand_pain": 3.0,
+        "competition": 3.0,
+        "differentiation": 3.0,
+        "feasibility": 3.0,
+        "risk": 3.0,
+        "learning": 3.0
+      },
+      "evidence_platforms": ["hackernews", "reddit", "github"]
+    },
+    {
+      "case_id": "below_score_threshold",
+      "expected_label": "NO-GO",
+      "scores": {
+        "demand_pain": 2.0,
+        "competition": 2.0,
+        "differentiation": 2.0,
+        "feasibility": 2.0,
+        "risk": 2.0,
+        "learning": 2.0
+      },
+      "evidence_platforms": ["hackernews", "reddit", "github"]
+    },
+    {
+      "case_id": "insufficient_platform_diversity",
+      "expected_label": "INSUFFICIENT_EVIDENCE",
+      "scores": {
+        "demand_pain": 4.5,
+        "competition": 4.5,
+        "differentiation": 4.5,
+        "feasibility": 4.5,
+        "risk": 4.5,
+        "learning": 4.5
+      },
+      "evidence_platforms": ["hackernews", "hackernews", "hackernews"]
+    },
+    {
+      "case_id": "go_score_borderline_stability",
+      "expected_label": "GO",
+      "scores": {
+        "demand_pain": 4.0,
+        "competition": 4.0,
+        "differentiation": 4.0,
+        "feasibility": 4.0,
+        "risk": 2.1,
+        "learning": 4.0
+      },
+      "evidence_platforms": ["hackernews", "reddit", "github"],
+      "expected_stability": "BORDERLINE"
+    }
+  ]
+}
