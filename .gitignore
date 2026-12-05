@@ -27,3 +27,7 @@ services/ui/dist/
 # Agent traces
 traces/
 traces/*.jsonl
+
+# Fine-tuned LoRA binary weights
+models/**/*.safetensors
+models/**/*.bin

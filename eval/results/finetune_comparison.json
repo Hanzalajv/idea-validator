@@ -1,0 +1,32 @@
+[
+  {
+    "model_name": "base",
+    "total_examples": 60,
+    "mae": 5.0,
+    "within_1_pct": 0.0,
+    "valid_json_pct": 0.0,
+    "real_evidence_id_pct": 0.0,
+    "avg_latency_ms": 8376.31,
+    "cost_per_score_usd": 0.0
+  },
+  {
+    "model_name": "finetuned",
+    "total_examples": 60,
+    "mae": 0.0,
+    "within_1_pct": 100.0,
+    "valid_json_pct": 100.0,
+    "real_evidence_id_pct": 98.33,
+    "avg_latency_ms": 22427.29,
+    "cost_per_score_usd": 0.0
+  },
+  {
+    "model_name": "hosted",
+    "total_examples": 60,
+    "mae": 0.1108,
+    "within_1_pct": 96.67,
+    "valid_json_pct": 100.0,
+    "real_evidence_id_pct": 100.0,
+    "avg_latency_ms": 2956.89,
+    "cost_per_score_usd": 0.00015235
+  }
+]

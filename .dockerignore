@@ -7,7 +7,9 @@ __pycache__
 .ruff_cache
 *.egg-info
 *.gguf
+*.safetensors
 *.bin
+models
 node_modules
 .env
 .env.*

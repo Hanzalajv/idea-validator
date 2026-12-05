@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +25,8 @@ from services.scorer.src.backends import (
     LLMChatCompletion,
     ScorerBackends,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class ScorerEndpointRequest(BaseModel):
@@ -90,7 +94,7 @@ def _validate_score_json(
     model_name: str,
     valid_evidence_ids: set[str],
 ) -> DimensionScore:
-    cleaned = _strip_json_fences(raw_content)
+    cleaned = re.sub(r",\s*([}\]])", r"\1", _strip_json_fences(raw_content))
     parsed = json.loads(cleaned)
     if not isinstance(parsed, dict):
         raise ValueError("Scorer response must be a JSON object.")
@@ -172,8 +176,9 @@ async def score_request(
     backends: ScorerBackends,
     rubrics_dir: Path,
     use_local_scorer: bool = True,
+    scorer_backend: str = "local_llama",
 ) -> ScorerEndpointResponse:
-    """Score a dimension via hosted LLM directly or LocalLlamaClient with fallback."""
+    """Score a dimension via local LoRA/llama.cpp with 1 retry and hosted fallback."""
     started = time.perf_counter()
 
     resolved_dim = req.dimension or (
@@ -207,10 +212,10 @@ async def score_request(
     used_fallback = False
     final_score: DimensionScore | None = None
     last_error: str | None = None
-    tool_name = "local_llama"
+    tool_name = scorer_backend if scorer_backend in {"local_lora", "local_llama"} else "local_llama"
 
     if use_local_scorer:
-        # Primary path: LocalLlamaClient with 1 retry on parse/validation/hallucination error
+        # Primary path: Local backend with 1 retry on parse/validation/hallucination error
         for attempt in range(2):
             prompt = (
                 base_user_prompt
@@ -251,6 +256,14 @@ async def score_request(
         if final_score is None:
             used_fallback = True
             tool_name = "hosted_fallback"
+            logger.warning(
+                "Local scorer (%s) failed for dimension=%s run_id=%s (%s); "
+                "falling back to hosted model.",
+                scorer_backend,
+                dimension,
+                req.run_id,
+                last_error,
+            )
             fb_completion = await backends.fallback.complete_json(
                 system_prompt=system_prompt,
                 user_prompt=base_user_prompt,

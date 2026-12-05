@@ -23,7 +23,10 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
-    RUBRICS_DIR="/app/rubrics"
+    RUBRICS_DIR="/app/rubrics" \
+    SCORER_BACKEND="hosted" \
+    LORA_ADAPTER_DIR="/app/models/scorer-qwen2.5-1.5b-lora/adapter" \
+    LORA_BASE_MODEL="Qwen/Qwen2.5-1.5B-Instruct"
 
 RUN groupadd --system appuser && useradd --system --gid appuser appuser
 
