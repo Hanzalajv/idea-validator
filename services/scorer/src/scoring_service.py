@@ -73,6 +73,11 @@ def _strip_json_fences(raw: str) -> str:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         return "\n".join(lines).strip()
+    if "{" in stripped and "}" in stripped and not stripped.startswith("{"):
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if end > start:
+            return stripped[start : end + 1].strip()
     return stripped
 
 
@@ -90,10 +95,35 @@ def _validate_score_json(
     if not isinstance(parsed, dict):
         raise ValueError("Scorer response must be a JSON object.")
 
-    parsed.setdefault("dimension", dimension)
-    parsed.setdefault("rubric_version", rubric_version)
-    parsed["model"] = parsed.get("model") or model_name
-    parsed.setdefault("features", features)
+    parsed["dimension"] = dimension
+    raw_rv = parsed.get("rubric_version")
+    parsed["rubric_version"] = (
+        raw_rv
+        if isinstance(raw_rv, str) and raw_rv.strip() and not raw_rv.strip().isdigit()
+        else rubric_version
+    )
+    raw_model = parsed.get("model")
+    parsed["model"] = (
+        raw_model.strip()
+        if isinstance(raw_model, str) and raw_model.strip()
+        else model_name
+    )
+    raw_features = parsed.get("features")
+    if isinstance(raw_features, dict) and raw_features:
+        parsed["features"] = {
+            str(k): (
+                v
+                if isinstance(v, (int, float, str)) and not isinstance(v, bool)
+                else str(v)
+            )
+            for k, v in raw_features.items()
+        }
+    else:
+        parsed["features"] = features
+    if not isinstance(parsed.get("evidence_ids"), list):
+        parsed["evidence_ids"] = []
+    if not isinstance(parsed.get("reason"), str):
+        parsed["reason"] = str(parsed.get("reason") or "")
 
     score_obj = DimensionScore.model_validate(parsed)
     hallucinated = [
@@ -112,12 +142,14 @@ def _build_prompts(
     features: dict[str, float | int | str],
     evidence: list[EvidenceItem],
 ) -> tuple[str, str]:
+    dim_name = str(rubric.get("dimension") or "demand_pain")
+    rv_str = f"{dim_name}@v{rubric.get('version', 1)}"
     system_prompt = (
         "You are an objective rubric scoring model. Score the idea strictly "
         "using the provided rubric anchors, computed features, and evidence. "
         "Cite ONLY evidence_ids present in the input. Return ONLY valid JSON "
-        "matching DimensionScore (dimension, score, confidence, evidence_ids, "
-        "features, reason, rubric_version, model)."
+        f"matching DimensionScore (dimension='{dim_name}', score, confidence, "
+        f"evidence_ids, features, reason, rubric_version='{rv_str}', model)."
     )
     user_payload = {
         "rubric": {
@@ -139,8 +171,9 @@ async def score_request(
     *,
     backends: ScorerBackends,
     rubrics_dir: Path,
+    use_local_scorer: bool = True,
 ) -> ScorerEndpointResponse:
-    """Score a dimension via LocalLlamaClient (1 retry) with HostedFallbackClient."""
+    """Score a dimension via hosted LLM directly or LocalLlamaClient with fallback."""
     started = time.perf_counter()
 
     resolved_dim = req.dimension or (
@@ -174,63 +207,103 @@ async def score_request(
     used_fallback = False
     final_score: DimensionScore | None = None
     last_error: str | None = None
+    tool_name = "local_llama"
 
-    # Primary path: LocalLlamaClient with 1 retry on parse/validation/hallucination error
-    for attempt in range(2):
-        prompt = (
-            base_user_prompt
-            if attempt == 0
-            else (
-                f"{base_user_prompt}\n\nREPAIR HINT: Previous output failed validation "
-                f"({last_error}). Return ONLY valid DimensionScore JSON citing only "
-                f"evidence_ids from {sorted(valid_ids)}."
+    if use_local_scorer:
+        # Primary path: LocalLlamaClient with 1 retry on parse/validation/hallucination error
+        for attempt in range(2):
+            prompt = (
+                base_user_prompt
+                if attempt == 0
+                else (
+                    f"{base_user_prompt}\n\nREPAIR HINT: Previous output failed validation "
+                    f"({last_error}). Return ONLY valid DimensionScore JSON citing only "
+                    f"evidence_ids from {sorted(valid_ids)}."
+                )
             )
-        )
-        try:
-            completion: LLMChatCompletion = await backends.local.complete_json(
+            try:
+                completion: LLMChatCompletion = await backends.local.complete_json(
+                    system_prompt=system_prompt,
+                    user_prompt=prompt,
+                )
+                tokens_in += completion.tokens_in
+                tokens_out += completion.tokens_out
+                cost_usd += completion.cost_usd
+                final_score = _validate_score_json(
+                    completion.content,
+                    dimension=dimension,
+                    rubric_version=rubric_version,
+                    features=features,
+                    model_name=completion.model,
+                    valid_evidence_ids=valid_ids,
+                )
+                break
+            except BackendError as exc:
+                last_error = str(exc)
+                break
+            except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+                last_error = str(exc)
+                if attempt == 0:
+                    retries += 1
+                    continue
+
+        # Fallback path: HostedFallbackClient when local failed twice or errored
+        if final_score is None:
+            used_fallback = True
+            tool_name = "hosted_fallback"
+            fb_completion = await backends.fallback.complete_json(
                 system_prompt=system_prompt,
-                user_prompt=prompt,
+                user_prompt=base_user_prompt,
             )
-            tokens_in += completion.tokens_in
-            tokens_out += completion.tokens_out
-            cost_usd += completion.cost_usd
+            tokens_in += fb_completion.tokens_in
+            tokens_out += fb_completion.tokens_out
+            cost_usd += fb_completion.cost_usd
             final_score = _validate_score_json(
-                completion.content,
+                fb_completion.content,
                 dimension=dimension,
                 rubric_version=rubric_version,
                 features=features,
-                model_name=completion.model,
+                model_name=fb_completion.model,
                 valid_evidence_ids=valid_ids,
             )
-            break
-        except BackendError as exc:
-            last_error = str(exc)
-            break
-        except (json.JSONDecodeError, ValidationError, ValueError) as exc:
-            last_error = str(exc)
-            if attempt == 0:
-                retries += 1
-                continue
+    else:
+        # Hosted-first path (USE_LOCAL_SCORER=false): skip local llama.cpp completely
+        tool_name = "hosted_llm"
+        for attempt in range(2):
+            prompt = (
+                base_user_prompt
+                if attempt == 0
+                else (
+                    f"{base_user_prompt}\n\nREPAIR HINT: Previous output failed validation "
+                    f"({last_error}). Return ONLY valid DimensionScore JSON citing only "
+                    f"evidence_ids from {sorted(valid_ids)}."
+                )
+            )
+            hosted_completion = await backends.fallback.complete_json(
+                system_prompt=system_prompt,
+                user_prompt=prompt,
+            )
+            tokens_in += hosted_completion.tokens_in
+            tokens_out += hosted_completion.tokens_out
+            cost_usd += hosted_completion.cost_usd
+            try:
+                final_score = _validate_score_json(
+                    hosted_completion.content,
+                    dimension=dimension,
+                    rubric_version=rubric_version,
+                    features=features,
+                    model_name=hosted_completion.model,
+                    valid_evidence_ids=valid_ids,
+                )
+                break
+            except (json.JSONDecodeError, ValidationError, ValueError) as exc:
+                last_error = str(exc)
+                if attempt == 0:
+                    retries += 1
+                    continue
+                raise
 
-    # Fallback path: HostedFallbackClient when local failed twice or errored
-    if final_score is None:
-        used_fallback = True
-        fb_completion = await backends.fallback.complete_json(
-            system_prompt=system_prompt,
-            user_prompt=base_user_prompt,
-        )
-        tokens_in += fb_completion.tokens_in
-        tokens_out += fb_completion.tokens_out
-        cost_usd += fb_completion.cost_usd
-        final_score = _validate_score_json(
-            fb_completion.content,
-            dimension=dimension,
-            rubric_version=rubric_version,
-            features=features,
-            model_name=fb_completion.model,
-            valid_evidence_ids=valid_ids,
-        )
-
+    assert final_score is not None
     latency_ms = int((time.perf_counter() - started) * 1000)
 
     output_payload: dict[str, Any] = {
@@ -243,7 +316,7 @@ async def score_request(
         parent_step=None,
         agent="scorer.m10",
         kind="llm_call",
-        tool="hosted_fallback" if used_fallback else "local_llama",
+        tool=tool_name,
         input=f"dimension={dimension} evidence={len(req.evidence)}",
         output=json.dumps(output_payload),
         tokens_in=tokens_in,

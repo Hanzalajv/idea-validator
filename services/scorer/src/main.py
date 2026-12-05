@@ -63,15 +63,16 @@ def create_app(
                 detail=f"Rubrics not ready: {exc}",
             ) from exc
 
-        local_ok = await svc_backends.local.is_healthy()
+        local_ok = await svc_backends.local.is_healthy() if cfg.use_local_scorer else False
         fallback_ok = await svc_backends.fallback.is_healthy()
         if not local_ok and not fallback_ok:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Neither local llama server nor hosted fallback is ready.",
+                detail="Scoring backend is not ready.",
             )
         return {
             "status": "ready",
+            "use_local_scorer": cfg.use_local_scorer,
             "local_ready": local_ok,
             "fallback_ready": fallback_ok,
         }
@@ -88,6 +89,7 @@ def create_app(
                 body,
                 backends=svc_backends,
                 rubrics_dir=cfg.rubrics_dir,
+                use_local_scorer=cfg.use_local_scorer,
             )
         except BackendError as exc:
             raise HTTPException(

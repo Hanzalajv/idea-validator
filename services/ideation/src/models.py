@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Protocol
 
 import httpx
@@ -99,8 +100,8 @@ class OpenAIIdeationLLMClient:
         timeout_seconds: float = 20.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._api_key = api_key
+        self._base_url = base_url.strip().rstrip("/")
+        self._api_key = api_key.strip()
         self._timeout = timeout_seconds
         self._http_client = http_client
 
@@ -129,15 +130,18 @@ class OpenAIIdeationLLMClient:
                 {"role": "user", "content": user_prompt},
             ],
         }
-        if self._http_client is not None:
-            resp = await self._http_client.post(url, headers=headers, json=payload)
+        for retry_idx in range(3):
+            if self._http_client is not None:
+                resp = await self._http_client.post(url, headers=headers, json=payload)
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code in {429, 500, 502, 503, 504} and retry_idx < 2:
+                await asyncio.sleep(0.8 * (retry_idx + 1))
+                continue
             resp.raise_for_status()
             data = resp.json()
-        else:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
+            break
         return str(data["choices"][0]["message"]["content"])
 
 

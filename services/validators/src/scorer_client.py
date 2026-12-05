@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -95,8 +96,8 @@ class OpenAICompatibleLLMClient:
         timeout_seconds: float = 20.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._api_key = api_key
+        self._base_url = base_url.strip().rstrip("/")
+        self._api_key = api_key.strip()
         self._timeout = timeout_seconds
         self._http_client = http_client
 
@@ -127,15 +128,18 @@ class OpenAICompatibleLLMClient:
             ],
         }
 
-        if self._http_client is not None:
-            resp = await self._http_client.post(url, headers=headers, json=payload)
+        for retry_idx in range(3):
+            if self._http_client is not None:
+                resp = await self._http_client.post(url, headers=headers, json=payload)
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    resp = await client.post(url, headers=headers, json=payload)
+            if resp.status_code in {429, 500, 502, 503, 504} and retry_idx < 2:
+                await asyncio.sleep(0.8 * (retry_idx + 1))
+                continue
             resp.raise_for_status()
             data = resp.json()
-        else:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
+            break
 
         content = str(data["choices"][0]["message"]["content"])
         usage = data.get("usage") or {}
@@ -161,6 +165,11 @@ def _strip_json_fences(raw: str) -> str:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         return "\n".join(lines).strip()
+    if "{" in stripped and "}" in stripped and not stripped.startswith("{"):
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if end > start:
+            return stripped[start : end + 1].strip()
     return stripped
 
 
@@ -180,16 +189,42 @@ def _parse_dimension_score(
     if isinstance(parsed.get("score"), dict):
         parsed = parsed["score"]
 
-    parsed.setdefault("dimension", dimension)
-    parsed.setdefault("rubric_version", rubric_version)
-    parsed.setdefault("model", default_model)
-    parsed.setdefault("features", features)
+    parsed["dimension"] = dimension
+    raw_rv = parsed.get("rubric_version")
+    parsed["rubric_version"] = (
+        raw_rv
+        if isinstance(raw_rv, str) and raw_rv.strip() and not raw_rv.strip().isdigit()
+        else rubric_version
+    )
+    raw_model = parsed.get("model")
+    parsed["model"] = (
+        raw_model.strip()
+        if isinstance(raw_model, str) and raw_model.strip()
+        else default_model
+    )
+    raw_features = parsed.get("features")
+    if isinstance(raw_features, dict) and raw_features:
+        parsed["features"] = {
+            str(k): (
+                v
+                if isinstance(v, (int, float, str)) and not isinstance(v, bool)
+                else str(v)
+            )
+            for k, v in raw_features.items()
+        }
+    else:
+        parsed["features"] = features
 
     raw_ids = parsed.get("evidence_ids")
     if isinstance(raw_ids, list):
         parsed["evidence_ids"] = [
             str(ev_id) for ev_id in raw_ids if str(ev_id) in valid_evidence_ids
         ]
+    else:
+        parsed["evidence_ids"] = []
+
+    if not isinstance(parsed.get("reason"), str):
+        parsed["reason"] = str(parsed.get("reason") or "")
 
     return DimensionScore.model_validate(parsed)
 
@@ -255,9 +290,9 @@ class AdaptiveScorerClient:
 
         system_prompt = (
             "You are a strict rubric scoring agent. Return ONLY valid JSON matching "
-            "DimensionScore with fields: dimension, score (0..5), confidence (0..1), "
-            "evidence_ids (subset of provided evidence_ids), features, reason, "
-            "rubric_version, model."
+            f"DimensionScore with fields: dimension ('{dimension}'), score (0..5), "
+            "confidence (0..1), evidence_ids (subset of provided evidence_ids), "
+            f"features, reason, rubric_version (string '{rubric_version}'), model."
         )
         user_prompt = json.dumps(score_req.model_dump(mode="json"), sort_keys=True)
 

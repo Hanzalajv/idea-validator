@@ -19,6 +19,11 @@ def _parse_json_object(raw: str) -> dict[str, Any]:
         if lines and lines[-1].strip() == "```":
             lines = lines[:-1]
         stripped = "\n".join(lines).strip()
+    elif "{" in stripped and "}" in stripped and not stripped.startswith("{"):
+        start = stripped.find("{")
+        end = stripped.rfind("}")
+        if end > start:
+            stripped = stripped[start : end + 1].strip()
     parsed = json.loads(stripped)
     if not isinstance(parsed, dict):
         raise ValueError("Ideation LLM response must be a JSON object.")
