@@ -2,6 +2,8 @@
 
 Phase 0 workspace scaffold for a 14-module Python/FastAPI + React multi-agent system that generates, researches, validates, scores, and issues Go/No-Go verdicts on project ideas.
 
+m10 release link : https://github.com/Hanzalajv/idea-validator/releases/tag/v1.0.0-m10t-adapter
+
 ## Local Setup
 
 1. **Copy environment variables** (and fill in your API keys/tokens):
