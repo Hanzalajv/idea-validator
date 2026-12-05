@@ -23,6 +23,7 @@ from services.ideation.src.models import (
     NicheGap,
     OpenAIIdeationLLMClient,
 )
+from services.orchestrator.src.cache import SafeRedisVerdictCache, VerdictCacheProtocol
 from services.orchestrator.src.config import Settings
 from services.validators.src.config import Settings as ValidatorSettings
 from services.validators.src.scorer_client import AdaptiveScorerClient, ScorerClient
@@ -336,6 +337,7 @@ class ServiceClients:
     agentops: AgentOpsClientProtocol
     scorer: ScorerClient
     ideation_llm: IdeationLLMClient
+    verdict_cache: VerdictCacheProtocol | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ServiceClients:
@@ -351,6 +353,11 @@ class ServiceClients:
             agentops_url=settings.agentops_url,
             rubrics_dir=settings.rubrics_dir,
             scorer_timeout_seconds=settings.http_timeout_seconds,
+        )
+        cache_backend: VerdictCacheProtocol | None = (
+            SafeRedisVerdictCache.from_url(settings.redis_url)
+            if settings.redis_url
+            else None
         )
         return cls(
             kb=KBClient(settings.kb_url, timeout_seconds=settings.http_timeout_seconds),
@@ -370,4 +377,5 @@ class ServiceClients:
                 api_key=settings.llm_api_key,
                 timeout_seconds=settings.http_timeout_seconds,
             ),
+            verdict_cache=cache_backend,
         )

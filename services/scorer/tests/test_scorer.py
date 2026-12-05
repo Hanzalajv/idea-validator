@@ -217,3 +217,59 @@ def test_local_failure_twice_or_timeout_falls_back_to_hosted_and_logs_trace() ->
     assert json.loads(tracer_b.records[0].output)["fallback"] is True
     assert tracer_b.records[0].error == "Local llama server timed out"
     _: Any = pytest
+
+
+def test_hosted_first_skips_local_when_use_local_scorer_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When USE_LOCAL_SCORER=false, hosted backend is called directly with zero local calls."""
+    monkeypatch.setenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    monkeypatch.setenv("LLM_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setenv("USE_LOCAL_SCORER", "false")
+    monkeypatch.setenv("LOCAL_SCORER_URL", "http://dead-local-ollama:11434")
+
+    cfg = Settings.from_env()
+    assert cfg.use_local_scorer is False
+
+    # Backends: local would raise BackendError if touched, proving zero local delay/calls.
+    local_dead = ScriptedBackend([BackendError("Should not be called")], healthy=False)
+    fenced_response = LLMChatCompletion(
+        content=f"```json\n{_valid_completion('gemini-3.5-flash-lite').content}\n```",
+        tokens_in=110,
+        tokens_out=40,
+        cost_usd=0.00004,
+        model="gemini-3.5-flash-lite",
+    )
+    hosted = ScriptedBackend([fenced_response], healthy=True)
+    tracer = RecordingTracer()
+
+    app = create_app(
+        cfg,
+        backends=ScorerBackends(local=local_dead, fallback=hosted, tracer=tracer),
+    )
+    client = TestClient(app)
+
+    ready = client.get("/ready")
+    assert ready.status_code == 200
+    assert ready.json()["use_local_scorer"] is False
+    assert ready.json()["fallback_ready"] is True
+
+    resp = client.post("/score", json=_sample_score_payload())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["model"] == "gemini-3.5-flash-lite"
+    assert body["used_fallback"] is False
+    assert len(local_dead.calls) == 0
+    assert len(hosted.calls) == 1
+    assert len(tracer.records) == 1
+    assert tracer.records[0].tool == "hosted_llm"
+
+    from services.scorer.src.backends import HostedFallbackClient
+
+    hc = HostedFallbackClient(
+        base_url=cfg.llm_base_url,
+        api_key=cfg.llm_api_key,
+        model_name=cfg.llm_model,
+    )
+    assert hc._base_url == "https://generativelanguage.googleapis.com/v1beta/openai"

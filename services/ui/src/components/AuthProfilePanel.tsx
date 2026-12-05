@@ -38,6 +38,16 @@ export function AuthProfilePanel({
     setInterestsText(profile.interests.join(", "));
   }, [profile]);
 
+  useEffect(() => {
+    const syncAuth = () => {
+      const token = getStoredToken();
+      setIsAuthed(Boolean(token));
+      setUserId(getStoredUserId());
+    };
+    window.addEventListener("idea-validator-auth-changed", syncAuth);
+    return () => window.removeEventListener("idea-validator-auth-changed", syncAuth);
+  }, []);
+
   async function handleAuthSubmit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);

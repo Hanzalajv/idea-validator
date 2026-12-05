@@ -53,7 +53,7 @@ class Settings:
                 os.getenv("DEFAULT_RUN_BUDGET_USD", "0.50")
             ),
             rubrics_dir=Path(raw_rubrics),
-            http_timeout_seconds=float(os.getenv("ORCHESTRATOR_TIMEOUT_SECONDS", "15.0")),
+            http_timeout_seconds=float(os.getenv("ORCHESTRATOR_TIMEOUT_SECONDS", "45.0")),
             cors_origins=origins,
         )
 

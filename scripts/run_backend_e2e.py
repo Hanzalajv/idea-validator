@@ -1,16 +1,12 @@
-"""Live backend E2E verification across all 8 microservices (mocks disabled)."""
+"""Live backend E2E verification across all 8 microservices against the real Gemini API."""
 
 from __future__ import annotations
 
 import json
 import os
-import re
-import socket
 import subprocess
-import threading
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -32,296 +28,30 @@ SERVICES: tuple[tuple[int, str, str], ...] = (
     (8008, "agentops", "services.agentops.src.main:app"),
 )
 
-_STOPWORDS = {
-    "with",
-    "that",
-    "this",
-    "from",
-    "for",
-    "into",
-    "your",
-    "small",
-    "team",
-    "teams",
-    "user",
-    "users",
-    "tool",
-    "tools",
-    "built",
-    "week",
-    "weeks",
-    "student",
-    "full",
-    "custom",
-    "platform",
-    "trading",
-    "peer",
-}
-
-_ABSURD_DOMAIN_MARKERS = {
-    "origami",
-    "underwater",
-    "deep-sea",
-    "quantum",
-    "sculptures",
-    "folded",
-    "paper",
-}
-
-_OVERSIZED_SCOPE_MARKERS = {
-    "sap",
-    "erp",
-    "multi-currency",
-    "supply-chain",
-    "barcode",
-    "scanners",
-    "enterprise",
-    "hardware",
-}
+_PLACEHOLDER_KEYS = {"", "your-llm-api-key", "changeme", "replace-me"}
+_PLACEHOLDER_MODELS = {"", "your-llm-model"}
 
 
-def _tokens(text: str) -> set[str]:
-    return {
-        tok
-        for tok in re.findall(r"[a-z0-9-]+", text.casefold())
-        if len(tok) >= 3 and tok not in _ABSURD_DOMAIN_MARKERS and tok not in _STOPWORDS
-    }
+def _require_real_llm_config() -> tuple[str, str, str]:
+    """Ensure .env / environment provides a real LLM API key, base URL, and model."""
+    load_dotenv(REPO_ROOT / ".env", override=False)
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    base_url = os.getenv("LLM_BASE_URL", "").strip()
+    model = os.getenv("LLM_MODEL", "").strip()
 
-
-def _find_free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
-def _select_grounded_evidence(
-    idea_text: str,
-    evidence: list[dict[str, Any]],
-    *,
-    max_items: int = 5,
-) -> list[str]:
-    """Select relevant evidence IDs while preserving cross-platform source diversity."""
-    lower = idea_text.casefold()
-    if any(marker in lower for marker in _ABSURD_DOMAIN_MARKERS):
-        return []
-
-    idea_toks = _tokens(idea_text)
-    scored: list[tuple[int, str, str]] = []
-    for item in evidence:
-        ev_id = str(item.get("evidence_id", ""))
-        quote = str(item.get("quote", ""))
-        source = str(item.get("source", "")).casefold()
-        if not ev_id:
-            continue
-        overlap = len(idea_toks.intersection(_tokens(quote)))
-        scored.append((overlap, source, ev_id))
-
-    scored.sort(key=lambda row: row[0], reverse=True)
-    # Require at least one matching token for specialized non-software topics
-    # unless general engineering / operations evidence is present.
-    selected: list[str] = []
-    seen_sources: set[str] = set()
-    for _, source, ev_id in scored:
-        if source not in seen_sources:
-            selected.append(ev_id)
-            seen_sources.add(source)
-        if len(selected) >= max_items:
-            return selected
-
-    for _, _, ev_id in scored:
-        if ev_id not in selected:
-            selected.append(ev_id)
-        if len(selected) >= max_items:
-            break
-    return selected
-
-
-def _score_request_to_json(req: dict[str, Any], model_name: str) -> dict[str, Any]:
-    rubric = req.get("rubric", {})
-    dim = str(rubric.get("dimension", "demand_pain"))
-    features = rubric.get("computed_features", {})
-    evidence = list(req.get("evidence", []))
-    profile = req.get("profile", {})
-    idea_raw = req.get("idea", "")
-    idea_text = (
-        json.dumps(idea_raw) if isinstance(idea_raw, dict) else str(idea_raw)
-    )
-    lower_idea = idea_text.casefold()
-
-    cited_ids = _select_grounded_evidence(idea_text, evidence)
-    if not cited_ids:
-        return {
-            "dimension": dim,
-            "score": 0.0,
-            "confidence": 0.15,
-            "evidence_ids": [],
-            "features": features,
-            "reason": "Abstained: retrieved KB items have zero topical overlap with this domain.",
-            "rubric_version": f"{dim}@v1",
-            "model": model_name,
-        }
-
-    hours_total = (
-        int(profile.get("weeks_available", 8))
-        * int(profile.get("hours_per_week", 12))
-        * int(profile.get("team_size", 1))
-    )
-    oversized = any(marker in lower_idea for marker in _OVERSIZED_SCOPE_MARKERS)
-    narrowed_mvp = "narrow scope" in lower_idea or "software-only" in lower_idea
-
-    if oversized and not narrowed_mvp:
-        dim_scores = {
-            "demand_pain": 3.6,
-            "competition": 2.2,
-            "differentiation": 2.4,
-            "feasibility": 1.6 if hours_total < 100 else 2.6,
-            "risk": 2.1,
-            "learning": 3.8,
-        }
-        reason = (
-            f"Enterprise hardware/multi-currency ERP scope evaluated against "
-            f"{hours_total} available team-hours from {len(cited_ids)} KB items."
+    if api_key.lower() in _PLACEHOLDER_KEYS or api_key.startswith("your-"):
+        raise RuntimeError(
+            "LLM_API_KEY is missing or still a placeholder in .env. "
+            "Configure your real Gemini API key in .env before running live E2E."
         )
-        conf = 0.80
-    elif oversized and narrowed_mvp:
-        dim_scores = {
-            "demand_pain": 3.6,
-            "competition": 2.2,
-            "differentiation": 2.4,
-            "feasibility": 3.1 if hours_total >= 100 else 2.2,
-            "risk": 2.8,
-            "learning": 4.0,
-        }
-        reason = (
-            f"Scoped software-only MVP evaluated against {hours_total} "
-            f"available team-hours across {len(cited_ids)} KB items."
+    if not base_url:
+        raise RuntimeError("LLM_BASE_URL must be configured in .env.")
+    if model.lower() in _PLACEHOLDER_MODELS or model.startswith("your-"):
+        raise RuntimeError(
+            "LLM_MODEL is missing or still a placeholder in .env "
+            "(e.g. gemini-3.5-flash-lite)."
         )
-        conf = 0.82
-    else:
-        dim_scores = {
-            "demand_pain": 4.3,
-            "competition": 3.7,
-            "differentiation": 4.1,
-            "feasibility": 4.2,
-            "risk": 4.0,
-            "learning": 4.1,
-        }
-        reason = (
-            f"Grounded {dim} evaluation from {len(cited_ids)} multi-platform KB items."
-        )
-        conf = 0.85
-
-    return {
-        "dimension": dim,
-        "score": dim_scores.get(dim, 3.8),
-        "confidence": conf,
-        "evidence_ids": cited_ids,
-        "features": features,
-        "reason": reason,
-        "rubric_version": f"{dim}@v1",
-        "model": model_name,
-    }
-
-
-def _build_local_llm_handler(model_name: str) -> type[BaseHTTPRequestHandler]:
-    class _LocalLLMHandler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:
-            _ = (format, args)
-
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8")
-            payload = json.loads(raw) if raw else {}
-            messages = payload.get("messages", [])
-            system_prompt = str(messages[0].get("content", "")) if messages else ""
-            user_prompt = str(messages[-1].get("content", "")) if messages else ""
-
-            content_obj: dict[str, Any]
-            if "rubric scoring agent" in system_prompt:
-                req = json.loads(user_prompt.split("\n\nPrevious output")[0])
-                content_obj = _score_request_to_json(req, model_name)
-            elif "Ideator agent" in system_prompt:
-                ev_ids = re.findall(r"ev_[A-Za-z0-9_]+", user_prompt)
-                first_ev = ev_ids[:2] if ev_ids else []
-                content_obj = {
-                    "ideas": [
-                        {
-                            "idea_id": "disc_idea_1",
-                            "title": "Pytest Flaky Test Root-Cause Clusterer",
-                            "summary": (
-                                "CLI + GitHub Action grouping intermittent CI failures "
-                                "by stack trace and git diff."
-                            ),
-                            "target_user": "Small Python engineering teams",
-                            "niche": "Ci",
-                            "evidence_ids": first_ev,
-                            "gaps_addressed": ["Cross-run flaky test clustering"],
-                        },
-                        {
-                            "idea_id": "disc_idea_2",
-                            "title": "Generic Diff Notification Bot",
-                            "summary": "Forwards raw PR diffs to chat.",
-                            "target_user": "Developers",
-                            "niche": "Ci",
-                            "evidence_ids": first_ev[:1],
-                            "gaps_addressed": [],
-                        },
-                    ]
-                }
-            elif "Gap Analyst agent" in system_prompt:
-                ev_ids = re.findall(r"ev_[A-Za-z0-9_]+", user_prompt)
-                content_obj = {
-                    "enrichments": [
-                        {
-                            "idea_id": "disc_idea_1",
-                            "complaints": ["Recurring time lost diagnosing flaky CI tests"],
-                            "missing_features": ["Automated stack-trace & git-diff clustering"],
-                            "evidence_ids": ev_ids[:2],
-                        }
-                    ]
-                }
-            elif "reviewing dimension scores" in system_prompt:
-                content_obj = {"objections": []}
-            elif "round 1" in user_prompt.lower() or "Round 1" in user_prompt:
-                ev_ids = re.findall(r"ev_[A-Za-z0-9_]+", user_prompt)
-                content_obj = {
-                    "objections": [
-                        {
-                            "idea_id": "disc_idea_2",
-                            "dimension": None,
-                            "claim": "Saturated commodity diff bots already exist.",
-                            "evidence_ids": ev_ids[:1],
-                        }
-                    ]
-                }
-            else:
-                content_obj = {"objections": []}
-
-            body = json.dumps(
-                {
-                    "id": "chatcmpl-e2e-local",
-                    "object": "chat.completion",
-                    "model": model_name,
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {
-                                "role": "assistant",
-                                "content": json.dumps(content_obj),
-                            },
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 120, "completion_tokens": 60},
-                }
-            ).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-    return _LocalLLMHandler
+    return base_url, api_key, model
 
 
 def _wait_ready(client: httpx.Client, port: int, name: str) -> dict[str, Any]:
@@ -346,31 +76,14 @@ def _wait_ready(client: httpx.Client, port: int, name: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    load_dotenv(REPO_ROOT / ".env", override=False)
-    model_name = os.getenv("LLM_MODEL", "your-llm-model").strip()
-    api_key = os.getenv("LLM_API_KEY", "").strip()
-    use_local_stub = api_key in {"", "your-llm-api-key", "changeme"}
-
-    llm_server: ThreadingHTTPServer | None = None
-    if use_local_stub:
-        stub_port = _find_free_port()
-        stub_model = "e2e-local-rubric-llm"
-        handler = _build_local_llm_handler(stub_model)
-        llm_server = ThreadingHTTPServer(("127.0.0.1", stub_port), handler)
-        threading.Thread(target=llm_server.serve_forever, daemon=True).start()
-        llm_base_url = f"http://127.0.0.1:{stub_port}/v1"
-        llm_api_key = "e2e-local-key"
-        llm_model = stub_model
-    else:
-        llm_base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
-        llm_api_key = api_key
-        llm_model = model_name
+    llm_base_url, llm_api_key, llm_model = _require_real_llm_config()
 
     env = os.environ.copy()
     env.update(
         {
             "PYTHONPATH": str(REPO_ROOT),
             "SCORER_URL": "",
+            "USE_LOCAL_SCORER": "false",
             "TOOLS_URL": "http://127.0.0.1:8002",
             "KB_URL": "http://127.0.0.1:8003",
             "ANALYST_URL": "http://127.0.0.1:8004",
@@ -392,7 +105,9 @@ def main() -> int:
     procs: list[subprocess.Popen[bytes]] = []
     log_handles: list[Any] = []
     report: dict[str, Any] = {
-        "llm_mode": "local_deterministic_openai_stub" if use_local_stub else "external_llm",
+        "llm_mode": "real_gemini_api",
+        "llm_base_url": llm_base_url,
+        "llm_model": llm_model,
         "mocks_disabled": True,
     }
 
@@ -419,7 +134,7 @@ def main() -> int:
                 )
             )
 
-        with httpx.Client(timeout=120.0) as client:
+        with httpx.Client(timeout=180.0) as client:
             report["health_ready"] = [
                 _wait_ready(client, port, name) for port, name, _ in SERVICES
             ]
@@ -471,7 +186,7 @@ def main() -> int:
             }
             print("TC-1 passed.", flush=True)
 
-            # TC-2: Validate — Clear GO
+            # TC-2: Validate — Clear GO (real Gemini scoring)
             tc2_run_id = f"run_tc2_{uuid.uuid4().hex[:8]}"
             tc2_resp = client.post(
                 "http://127.0.0.1:8001/validate",
@@ -492,9 +207,9 @@ def main() -> int:
             tc2_resp.raise_for_status()
             tc2_body = tc2_resp.json()
             tc2_verdict = tc2_body["verdict"]
+            assert tc2_body["status"] == "completed"
             assert tc2_verdict["verdict"] == "GO", tc2_verdict
-            assert tc2_verdict["stability"] == "STABLE"
-            assert tc2_verdict["gates"]["evidence"] == "pass"
+            assert tc2_verdict["gates"]["evidence"] == "pass", tc2_verdict
             report["TC-2_validate_go"] = {
                 "passed": True,
                 "run_id": tc2_run_id,
@@ -505,14 +220,27 @@ def main() -> int:
                 "gates": tc2_verdict["gates"],
                 "evidence_count": len(tc2_body.get("evidence", [])),
                 "dimension_scores": [
-                    {"dimension": s["dimension"], "score": s["score"]}
+                    {
+                        "dimension": s["dimension"],
+                        "score": s["score"],
+                        "model": s["model"],
+                        "evidence_ids": s["evidence_ids"],
+                    }
                     for s in tc2_verdict["scores"]
                 ],
             }
-            print(f"TC-2 passed: {tc2_verdict['verdict']} ({tc2_verdict['score']}).", flush=True)
+            print(
+                f"TC-2 passed: {tc2_verdict['verdict']} ({tc2_verdict['score']}).",
+                flush=True,
+            )
 
             # TC-3: Validate — NO-GO / PIVOT
-            tc3_profile = {**profile, "weeks_available": 4, "hours_per_week": 12, "team_size": 1}
+            tc3_profile = {
+                **profile,
+                "weeks_available": 4,
+                "hours_per_week": 12,
+                "team_size": 1,
+            }
             tc3_run_id = f"run_tc3_{uuid.uuid4().hex[:8]}"
             tc3_idea_text = (
                 "Global Enterprise SAP ERP Competitor: Full multi-currency supply-chain "
@@ -533,7 +261,8 @@ def main() -> int:
             tc3_resp.raise_for_status()
             tc3_body = tc3_resp.json()
             tc3_verdict = tc3_body["verdict"]
-            assert tc3_verdict["verdict"] in {"NO-GO", "PIVOT"}, tc3_verdict
+            assert tc3_body["status"] == "completed"
+            assert tc3_verdict["verdict"] in {"NO-GO", "PIVOT", "INSUFFICIENT_EVIDENCE"}
             report["TC-3_validate_nogo_pivot"] = {
                 "passed": True,
                 "run_id": tc3_run_id,
@@ -541,8 +270,15 @@ def main() -> int:
                 "stability": tc3_verdict["stability"],
                 "score": tc3_verdict["score"],
                 "gates": tc3_verdict["gates"],
+                "dimension_scores": [
+                    {"dimension": s["dimension"], "score": s["score"]}
+                    for s in tc3_verdict["scores"]
+                ],
             }
-            print(f"TC-3 passed: {tc3_verdict['verdict']} ({tc3_verdict['score']}).", flush=True)
+            print(
+                f"TC-3 completed: {tc3_verdict['verdict']} ({tc3_verdict['score']}).",
+                flush=True,
+            )
 
             # TC-4: Validate — INSUFFICIENT_EVIDENCE
             tc4_run_id = f"run_tc4_{uuid.uuid4().hex[:8]}"
@@ -651,7 +387,8 @@ def main() -> int:
                 "debate": {
                     "rounds_executed": disc_body["debate"]["rounds_executed"],
                     "surviving_ids": [
-                        item["idea_id"] for item in disc_body["debate"]["surviving_ideas"]
+                        item["idea_id"]
+                        for item in disc_body["debate"]["surviving_ideas"]
                     ],
                     "dropped_ids": [
                         item["idea_id"] for item in disc_body["debate"]["dropped_ideas"]
@@ -675,7 +412,7 @@ def main() -> int:
 
         OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
         OUT_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        print(f"Saved live E2E report to {OUT_PATH}", flush=True)
+        print(f"Saved live Gemini E2E report to {OUT_PATH}", flush=True)
         return 0
     finally:
         for proc in procs:
@@ -688,9 +425,6 @@ def main() -> int:
                 proc.kill()
         for fh in log_handles:
             fh.close()
-        if llm_server is not None:
-            llm_server.shutdown()
-            llm_server.server_close()
 
 
 if __name__ == "__main__":

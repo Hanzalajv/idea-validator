@@ -52,7 +52,7 @@ async def run_validation(
     scorer_client: ScorerClient,
     run_id: str = "run_validation",
     rubrics_dir: Path | None = None,
-    timeout_seconds: float = 20.0,
+    timeout_seconds: float = 45.0,
 ) -> ValidationRunResult:
     """Execute all 4 validation scorers concurrently with per-scorer timeouts."""
     tasks = [

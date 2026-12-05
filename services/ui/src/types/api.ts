@@ -196,6 +196,7 @@ export interface ValidateOutcome {
   verdict: Verdict | null;
   clarifying_questions: string[];
   evidence?: EvidenceItem[];
+  cache_hit?: boolean;
   error: string | null;
   traces_emitted: number;
 }
@@ -212,6 +213,16 @@ export interface CandidateIdea {
   missing_features: string[];
 }
 
+export interface DroppedCandidate {
+  idea_id: string;
+  title: string;
+  summary: string;
+  description: string;
+  round: number;
+  reason: string;
+  evidence_ids: string[];
+}
+
 export interface RankedIdeaResult {
   idea: CandidateIdea;
   verdict: Verdict | null;
@@ -226,9 +237,23 @@ export interface DiscoverOutcome {
     rounds_executed: number;
     surviving_ideas: CandidateIdea[];
     dropped_ideas: CandidateIdea[];
+    dropped_candidates?: DroppedCandidate[];
+    dropped_count?: number;
   } | null;
   ranked_ideas: RankedIdeaResult[];
+  dropped_candidates?: DroppedCandidate[];
+  dropped_count?: number;
   error: string | null;
+}
+
+export interface IdeaSaveResponse {
+  idea_id: string;
+  version_id: string;
+  verdict_id: string;
+  version: number;
+  title: string;
+  verdict: string;
+  score: number;
 }
 
 export interface WhatIfOutcome {

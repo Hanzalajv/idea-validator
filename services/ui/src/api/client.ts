@@ -10,6 +10,7 @@ import type {
   DiscoverOutcome,
   EvidenceItem,
   IdeaListItem,
+  IdeaSaveResponse,
   IdeaVersionsResponse,
   RunEvent,
   RunSummaryResponse,
@@ -39,6 +40,7 @@ export function storeAuth(auth: AuthResponse): void {
 export function clearStoredAuth(): void {
   window.localStorage.removeItem(TOKEN_STORAGE_KEY);
   window.localStorage.removeItem(USER_STORAGE_KEY);
+  window.dispatchEvent(new Event("idea-validator-auth-changed"));
 }
 
 export class ApiError extends Error {
@@ -66,6 +68,9 @@ async function requestJson<T>(
 
   const response = await fetch(`${baseUrl}${path}`, { ...init, headers });
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      clearStoredAuth();
+    }
     let detail = `Request failed (${response.status})`;
     try {
       const parsed = (await response.json()) as { detail?: string };
@@ -113,6 +118,22 @@ export const apiClient = {
       "/ideas",
     );
     return res.ideas;
+  },
+
+  saveIdea(payload: {
+    idea_id?: string | null;
+    title: string;
+    text: string;
+    source?: "own" | "generated";
+    version?: number;
+    verdict: Verdict;
+    evidence?: EvidenceItem[];
+    profile?: StudentProfile;
+  }): Promise<IdeaSaveResponse> {
+    return requestJson<IdeaSaveResponse>(getRuntimeConfig().GATEWAY_URL, "/ideas", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   getIdeaVersions(ideaId: string): Promise<IdeaVersionsResponse> {

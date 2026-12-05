@@ -5,10 +5,12 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from libs.db.models import DimensionScore as DimensionScoreRow
 from libs.db.models import Idea, IdeaVersion, VerdictRecord
+from libs.schemas import EvidenceItem, StudentProfile, Verdict
 from services.gateway.src.repositories import idea_repo
 from services.gateway.src.services.exceptions import ForbiddenError, NotFoundError
 
@@ -162,4 +164,104 @@ def compare_ideas(
     return {
         "a": _build_side(idea_a),
         "b": _build_side(idea_b),
+    }
+
+
+def save_idea_verdict(
+    db: Session,
+    user_id: uuid.UUID,
+    *,
+    idea_id: uuid.UUID | None,
+    title: str,
+    text: str,
+    source: str,
+    requested_version: int | None,
+    verdict: Verdict,
+    evidence: list[EvidenceItem],
+    profile: StudentProfile | None,
+) -> dict[str, Any]:
+    """Create or version-append an Idea, IdeaVersion, VerdictRecord, and DimensionScores."""
+    if idea_id is not None:
+        idea = _require_owned_idea(db, user_id, idea_id)
+    else:
+        idea = Idea(
+            user_id=user_id,
+            title=title.strip()[:255],
+            source=source,
+        )
+        db.add(idea)
+        db.flush()
+
+    existing_versions = list(
+        db.scalars(select(IdeaVersion).where(IdeaVersion.idea_id == idea.id)).all()
+    )
+    by_ver_num = {ver.version: ver for ver in existing_versions}
+    max_ver = max(by_ver_num.keys(), default=0)
+
+    if requested_version is not None and requested_version not in by_ver_num:
+        target_version = requested_version
+    elif (
+        requested_version is not None
+        and requested_version in by_ver_num
+        and by_ver_num[requested_version].text.strip() == text.strip()
+    ):
+        target_version = requested_version
+    else:
+        target_version = max_ver + 1
+
+    if target_version in by_ver_num:
+        version_row = by_ver_num[target_version]
+    else:
+        version_row = IdeaVersion(
+            idea_id=idea.id,
+            version=target_version,
+            text=text,
+        )
+        db.add(version_row)
+        db.flush()
+
+    payload_dict: dict[str, Any] = verdict.model_dump(mode="json")
+    if profile is not None:
+        payload_dict["profile_snapshot"] = profile.model_dump(mode="json")
+
+    verdict_row = VerdictRecord(
+        version_id=version_row.id,
+        run_id=verdict.run_id[:64],
+        verdict=verdict.verdict,
+        stability=verdict.stability,
+        score=float(verdict.score),
+        confidence=float(verdict.confidence),
+        payload=payload_dict,
+    )
+    db.add(verdict_row)
+    db.flush()
+
+    ev_by_id = {item.evidence_id: item.model_dump(mode="json") for item in evidence}
+    for dim_score in verdict.scores:
+        dim_evidence: list[Any] = [
+            ev_by_id.get(ev_id, {"evidence_id": ev_id})
+            for ev_id in dim_score.evidence_ids
+        ]
+        db.add(
+            DimensionScoreRow(
+                verdict_id=verdict_row.id,
+                dimension=dim_score.dimension,
+                score=float(dim_score.score),
+                confidence=float(dim_score.confidence),
+                evidence=dim_evidence,
+                reason=dim_score.reason,
+                rubric_version=dim_score.rubric_version[:32],
+                model=dim_score.model[:128],
+            )
+        )
+
+    db.commit()
+    return {
+        "idea_id": str(idea.id),
+        "version_id": str(version_row.id),
+        "verdict_id": str(verdict_row.id),
+        "version": version_row.version,
+        "title": idea.title,
+        "verdict": verdict_row.verdict,
+        "score": verdict_row.score,
     }

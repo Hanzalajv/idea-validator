@@ -398,6 +398,13 @@ async def test_discover_end_to_end_runs_debate_and_ranks_survivors() -> None:
         body = resp.json()
         assert body["status"] == "completed"
         assert [i["idea_id"] for i in body["debate"]["dropped_ideas"]] == ["idea_weak"]
+        assert body["debate"]["dropped_count"] == 1
+        assert len(body["debate"]["dropped_candidates"]) == 1
+        dropped = body["debate"]["dropped_candidates"][0]
+        assert dropped["idea_id"] == "idea_weak"
+        assert dropped["round"] == 1
+        assert "GitHub Marketplace" in dropped["reason"]
+        assert dropped["evidence_ids"] == ["ev_gh_001"]
         assert [i["idea_id"] for i in body["debate"]["surviving_ideas"]] == ["idea_strong"]
         assert len(body["ranked_ideas"]) == 1
         assert body["ranked_ideas"][0]["verdict"]["verdict"] == "GO"
@@ -592,3 +599,84 @@ async def test_validate_forwards_multiplatform_evidence_sources_to_verdict() -> 
             assert "access-control-allow-origin" in cors_resp.headers
     finally:
         await verdict_http.aclose()
+
+
+class InMemoryVerdictCache:
+    """Deterministic in-memory VerdictCacheProtocol double for cache unit tests."""
+
+    def __init__(self) -> None:
+        self.store: dict[str, dict[str, Any]] = {}
+
+    def get_json(self, key: str) -> tuple[dict[str, Any] | None, bool]:
+        payload = self.store.get(key)
+        if payload is None:
+            return None, False
+        return payload, True
+
+    def set_json(
+        self, key: str, payload: dict[str, Any], ttl_seconds: int = 3600
+    ) -> None:
+        _ = ttl_seconds
+        self.store[key] = payload
+
+
+@pytest.mark.asyncio
+async def test_validate_redis_verdict_cache_hit_and_invalidation() -> None:
+    cache = InMemoryVerdictCache()
+    scorer = RecordingScorerClient()
+    agentops = FakeAgentOpsClient()
+    clients = _make_clients(scorer=scorer, agentops=agentops)
+    clients.verdict_cache = cache
+
+    app = create_app(_make_settings(), clients=clients)
+    transport = httpx.ASGITransport(app=app)
+
+    base_payload = {
+        "idea_id": "idea_cache_01",
+        "idea_text": "FastAPI GitHub Actions flaky CI root-cause analyzer for Python.",
+        "profile": _sample_profile(),
+    }
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as ac:
+        first_resp = await ac.post(
+            "/validate",
+            json={**base_payload, "run_id": "run_cache_1"},
+        )
+        assert first_resp.status_code == 200
+        first_body = first_resp.json()
+        assert first_body["cache_hit"] is False
+        assert len(scorer.called_dimensions) == 6
+        assert len(cache.store) == 1
+
+        second_resp = await ac.post(
+            "/validate",
+            json={**base_payload, "run_id": "run_cache_2"},
+        )
+        assert second_resp.status_code == 200
+        second_body = second_resp.json()
+        assert second_body["cache_hit"] is True
+        assert second_body["verdict"]["score"] == first_body["verdict"]["score"]
+        assert len(scorer.called_dimensions) == 6
+        assert agentops.traces[-1].cache_hit is True
+        assert agentops.traces[-1].cost_usd == 0.0
+
+        changed_profile = dict(_sample_profile(), hours_per_week=25)
+        third_resp = await ac.post(
+            "/validate",
+            json={**base_payload, "profile": changed_profile, "run_id": "run_cache_3"},
+        )
+        assert third_resp.status_code == 200
+        assert third_resp.json()["cache_hit"] is False
+        assert len(scorer.called_dimensions) == 12
+
+        fourth_resp = await ac.post(
+            "/validate",
+            json={
+                **base_payload,
+                "idea_text": "FastAPI flaky CI analyzer with Slack digests.",
+                "run_id": "run_cache_4",
+            },
+        )
+        assert fourth_resp.status_code == 200
+        assert fourth_resp.json()["cache_hit"] is False
+        assert len(scorer.called_dimensions) == 18

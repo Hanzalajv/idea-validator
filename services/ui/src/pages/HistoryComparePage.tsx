@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiClient } from "../api/client";
+import { apiClient, getStoredToken } from "../api/client";
 import { KineticButton } from "../components/KineticButton";
 import type {
   CompareResponse,
@@ -23,6 +23,14 @@ export function HistoryComparePage() {
   const scopeRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (getStoredToken()) {
+      void handleLoadIdeas();
+    }
+    // Load persisted user ideas automatically when opening Archive & Comparison
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     const cleanups = [
       animateMaskedReveal(scopeRef.current),
       animateHairlineDraw(scopeRef.current),
@@ -36,17 +44,27 @@ export function HistoryComparePage() {
   }, [ideas, comparison]);
 
   async function handleLoadIdeas() {
+    if (!getStoredToken()) {
+      setErrorMessage(
+        "Sign in from the Account & Constraints panel first to load your saved ideas.",
+      );
+      return;
+    }
     setBusy(true);
     setErrorMessage(null);
     try {
       const items = await apiClient.listIdeas();
       setIdeas(items);
-      if (items.length >= 2) {
-        setIdeaA(items[0].id);
-        setIdeaB(items[1].id);
-      } else if (items.length === 1) {
-        setIdeaA(items[0].id);
-      }
+      const validIds = new Set(items.map((item) => item.id));
+      const nextA = ideaA && validIds.has(ideaA) ? ideaA : items[0]?.id ?? "";
+      setIdeaA(nextA);
+      setIdeaB((prevB) => {
+        if (prevB && validIds.has(prevB)) {
+          return prevB;
+        }
+        const distinctSecond = items.find((item) => item.id !== nextA);
+        return distinctSecond?.id ?? "";
+      });
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -59,6 +77,10 @@ export function HistoryComparePage() {
   }
 
   async function handleLoadVersions(id: string) {
+    if (!getStoredToken()) {
+      setErrorMessage("Sign in from the Account & Constraints panel first.");
+      return;
+    }
     setErrorMessage(null);
     try {
       const data = await apiClient.getIdeaVersions(id);
@@ -72,7 +94,11 @@ export function HistoryComparePage() {
 
   async function handleCompare(event: React.FormEvent) {
     event.preventDefault();
-    if (!ideaA || !ideaB) {
+    if (ideas.length < 2 || !ideaA || !ideaB || ideaA === ideaB) {
+      return;
+    }
+    if (!getStoredToken()) {
+      setErrorMessage("Sign in from the Account & Constraints panel first.");
       return;
     }
     setErrorMessage(null);
@@ -83,6 +109,24 @@ export function HistoryComparePage() {
       setErrorMessage(err instanceof Error ? err.message : "Comparison failed.");
     }
   }
+
+  function formatIdeaOptionLabel(item: IdeaListItem): string {
+    const versionLabel = item.latest_version
+      ? `v${item.latest_version.version}`
+      : "v0";
+    const verdictLabel = item.latest_verdict
+      ? `${item.latest_verdict.verdict} (${item.latest_verdict.score.toFixed(1)})`
+      : "Pending";
+    const hasDuplicateTitle =
+      ideas.filter((candidate) => candidate.title === item.title).length > 1;
+    return hasDuplicateTitle
+      ? `${item.title} · ${versionLabel} · ${verdictLabel} · #${item.id.slice(0, 6)}`
+      : `${item.title} · ${versionLabel} · ${verdictLabel}`;
+  }
+
+  const sameIdeaSelected = Boolean(ideaA) && Boolean(ideaB) && ideaA === ideaB;
+  const canCompare =
+    ideas.length >= 2 && Boolean(ideaA) && Boolean(ideaB) && !sameIdeaSelected;
 
   return (
     <div ref={scopeRef} className="stack-md">
@@ -107,7 +151,7 @@ export function HistoryComparePage() {
         <div className="section-header">
           <h2>Saved Ideas (U9)</h2>
           <KineticButton
-            label={busy ? "Loading..." : "Load My Ideas"}
+            label={busy ? "Refreshing..." : "Refresh Ideas"}
             className="btn btn-primary"
             disabled={busy}
             onClick={handleLoadIdeas}
@@ -182,20 +226,60 @@ export function HistoryComparePage() {
       <section className="panel">
         <h3>Compare Two Ideas Side-by-Side</h3>
         <form onSubmit={handleCompare} className="inline-form">
-          <input
-            type="text"
-            value={ideaA}
-            onChange={(e) => setIdeaA(e.target.value)}
-            placeholder="Idea A UUID"
+          <label className="field compare-select-field">
+            <span>Idea A</span>
+            <select
+              aria-label="Idea A"
+              value={ideaA}
+              disabled={ideas.length === 0}
+              onChange={(e) => setIdeaA(e.target.value)}
+            >
+              {ideas.length === 0 ? (
+                <option value="">Load saved ideas first</option>
+              ) : (
+                ideas.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {formatIdeaOptionLabel(item)}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label className="field compare-select-field">
+            <span>Idea B</span>
+            <select
+              aria-label="Idea B"
+              value={ideaB}
+              disabled={ideas.length === 0}
+              onChange={(e) => setIdeaB(e.target.value)}
+            >
+              {ideas.length === 0 ? (
+                <option value="">Load saved ideas first</option>
+              ) : (
+                ideas.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {formatIdeaOptionLabel(item)}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <KineticButton
+            type="submit"
+            label="Compare"
+            className="btn btn-primary"
+            disabled={!canCompare}
           />
-          <input
-            type="text"
-            value={ideaB}
-            onChange={(e) => setIdeaB(e.target.value)}
-            placeholder="Idea B UUID"
-          />
-          <KineticButton type="submit" label="Compare" className="btn btn-primary" />
         </form>
+        {ideas.length < 2 ? (
+          <p className="muted-note">
+            Save at least two validated ideas to enable side-by-side comparison.
+          </p>
+        ) : sameIdeaSelected ? (
+          <p className="muted-note">
+            Select two distinct ideas in Idea A and Idea B to compare.
+          </p>
+        ) : null}
 
         {comparison ? (
           <table className="data-table">

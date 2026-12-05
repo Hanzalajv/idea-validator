@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from libs.schemas import EvidenceItem, StudentProfile, Verdict
 
 
 class AuthRequest(BaseModel):
@@ -124,3 +127,30 @@ class CompareResponse(BaseModel):
 
     a: ComparedIdeaResponse
     b: ComparedIdeaResponse
+
+
+class IdeaSaveRequest(BaseModel):
+    """Persist a validated or refined idea version and verdict to Postgres."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idea_id: uuid.UUID | None = None
+    title: str = Field(..., min_length=1, max_length=255)
+    text: str = Field(..., min_length=1)
+    source: Literal["own", "generated"] = "own"
+    version: int | None = Field(default=None, ge=1)
+    verdict: Verdict
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    profile: StudentProfile | None = None
+
+
+class IdeaSaveResponse(BaseModel):
+    """Confirmation payload returned by POST /ideas."""
+
+    idea_id: str
+    version_id: str
+    verdict_id: str
+    version: int
+    title: str
+    verdict: str
+    score: float

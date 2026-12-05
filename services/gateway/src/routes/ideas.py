@@ -5,18 +5,42 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from services.gateway.src.routes.deps import get_current_user_id, get_db
 from services.gateway.src.routes.schemas import (
     CompareResponse,
     IdeaListResponse,
+    IdeaSaveRequest,
+    IdeaSaveResponse,
     IdeaVersionsResponse,
 )
 from services.gateway.src.services import idea_service
 
 router = APIRouter(tags=["ideas"])
+
+
+@router.post("/ideas", response_model=IdeaSaveResponse, status_code=status.HTTP_201_CREATED)
+def save_idea(
+    body: IdeaSaveRequest,
+    user_id: Annotated[uuid.UUID, Depends(get_current_user_id)],
+    db: Annotated[Session, Depends(get_db)],
+) -> IdeaSaveResponse:
+    """Persist a validated or What-If idea version and verdict for the signed-in user."""
+    payload = idea_service.save_idea_verdict(
+        db,
+        user_id,
+        idea_id=body.idea_id,
+        title=body.title,
+        text=body.text,
+        source=body.source,
+        requested_version=body.version,
+        verdict=body.verdict,
+        evidence=body.evidence,
+        profile=body.profile,
+    )
+    return IdeaSaveResponse.model_validate(payload)
 
 
 @router.get("/ideas", response_model=IdeaListResponse)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -56,8 +57,8 @@ class LocalLlamaClient:
         timeout_seconds: float = 20.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._model_name = model_name or "local-scorer"
+        self._base_url = base_url.strip().rstrip("/")
+        self._model_name = model_name.strip() or "local-scorer"
         self._timeout = timeout_seconds
         self._http_client = http_client
 
@@ -130,9 +131,9 @@ class HostedFallbackClient:
         timeout_seconds: float = 20.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._api_key = api_key
-        self._model_name = model_name
+        self._base_url = base_url.strip().rstrip("/")
+        self._api_key = api_key.strip()
+        self._model_name = model_name.strip()
         self._timeout = timeout_seconds
         self._http_client = http_client
 
@@ -164,17 +165,20 @@ class HostedFallbackClient:
             ],
         }
         try:
-            if self._http_client is not None:
-                resp = await self._http_client.post(
-                    url, headers=headers, json=payload, timeout=self._timeout
-                )
+            for retry_idx in range(3):
+                if self._http_client is not None:
+                    resp = await self._http_client.post(
+                        url, headers=headers, json=payload, timeout=self._timeout
+                    )
+                else:
+                    async with httpx.AsyncClient(timeout=self._timeout) as client:
+                        resp = await client.post(url, headers=headers, json=payload)
+                if resp.status_code in {429, 500, 502, 503, 504} and retry_idx < 2:
+                    await asyncio.sleep(0.8 * (retry_idx + 1))
+                    continue
                 resp.raise_for_status()
                 data = resp.json()
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
-                    resp = await client.post(url, headers=headers, json=payload)
-                    resp.raise_for_status()
-                    data = resp.json()
+                break
         except (httpx.HTTPError, OSError) as exc:
             raise BackendError(f"Hosted fallback request failed: {exc}") from exc
 
