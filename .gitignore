@@ -18,7 +18,7 @@ build/
 *.safetensors
 *.bin
 models/
-
+*.zip
 # Node / UI
 node_modules/
 services/ui/node_modules/
@@ -27,3 +27,7 @@ services/ui/dist/
 # Agent traces
 traces/
 traces/*.jsonl
+
+# Fine-tuned LoRA binary weights
+models/**/*.safetensors
+models/**/*.bin

@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import threading
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
 
 from libs.schemas import TraceRecord
-from services.scorer.src.config import Settings
+from services.scorer.src.config import (
+    DEFAULT_LORA_ADAPTER_DIR,
+    DEFAULT_LORA_BASE_MODEL,
+    Settings,
+    lora_weights_available,
+    ml_runtime_available,
+)
 
 
 class BackendError(RuntimeError):
@@ -117,6 +126,141 @@ class LocalLlamaClient:
             cost_usd=0.0,
             model=str(data.get("model", self._model_name)),
         )
+
+
+class LocalLoraClient:
+    """Lazy-loading local PEFT LoRA adapter backend for Qwen2.5-1.5B-Instruct."""
+
+    def __init__(
+        self,
+        *,
+        adapter_dir: Path | str = DEFAULT_LORA_ADAPTER_DIR,
+        base_model: str = DEFAULT_LORA_BASE_MODEL,
+        model_name: str = "scorer-qwen2.5-1.5b-lora",
+        max_new_tokens: int = 384,
+    ) -> None:
+        self._adapter_dir = Path(adapter_dir)
+        self._base_model = base_model.strip() or DEFAULT_LORA_BASE_MODEL
+        self._model_name = model_name.strip() or "scorer-qwen2.5-1.5b-lora"
+        self._max_new_tokens = max(max_new_tokens, 64)
+        self._lock = threading.Lock()
+        self._model: Any = None
+        self._tokenizer: Any = None
+
+    async def is_healthy(self) -> bool:
+        return lora_weights_available(self._adapter_dir) and ml_runtime_available()
+
+    def _resolve_base_model(self) -> str:
+        config_path = self._adapter_dir / "adapter_config.json"
+        if config_path.is_file():
+            try:
+                cfg = json.loads(config_path.read_text(encoding="utf-8"))
+                base_name = cfg.get("base_model_name_or_path")
+                if isinstance(base_name, str) and base_name.strip():
+                    return base_name.strip()
+            except (OSError, ValueError):
+                pass
+        return self._base_model
+
+    def _ensure_loaded(self) -> tuple[Any, Any]:
+        with self._lock:
+            if self._model is not None and self._tokenizer is not None:
+                return self._model, self._tokenizer
+
+            if not lora_weights_available(self._adapter_dir):
+                raise BackendError(
+                    f"LoRA adapter weights not found at '{self._adapter_dir}'."
+                )
+
+            try:
+                import torch
+                from peft import PeftModel
+                from transformers import AutoModelForCausalLM, AutoTokenizer
+            except ImportError as exc:
+                raise BackendError(
+                    "Local LoRA inference requires torch, transformers, and peft."
+                ) from exc
+
+            base_name = self._resolve_base_model()
+            try:
+                tokenizer = AutoTokenizer.from_pretrained(str(self._adapter_dir))
+            except Exception:
+                tokenizer = AutoTokenizer.from_pretrained(base_name)
+            if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+                tokenizer.pad_token = tokenizer.eos_token
+
+            dtype = (
+                torch.bfloat16
+                if torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+                else (torch.float16 if torch.cuda.is_available() else torch.float32)
+            )
+            base_model = AutoModelForCausalLM.from_pretrained(
+                base_name,
+                torch_dtype=dtype,
+                device_map="auto" if torch.cuda.is_available() else None,
+            )
+            peft_model = PeftModel.from_pretrained(base_model, str(self._adapter_dir))
+            peft_model.eval()
+            self._model = peft_model
+            self._tokenizer = tokenizer
+            return peft_model, tokenizer
+
+    def _generate_sync(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> LLMChatCompletion:
+        model, tokenizer = self._ensure_loaded()
+        import torch
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+        rendered = tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+        encoded = tokenizer(rendered, return_tensors="pt")
+        device = next(model.parameters()).device
+        encoded = {k: v.to(device) for k, v in encoded.items()}
+        input_len = int(encoded["input_ids"].shape[1])
+
+        with torch.inference_mode():
+            output_ids = model.generate(
+                **encoded,
+                max_new_tokens=self._max_new_tokens,
+                do_sample=False,
+                pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+            )
+        generated_ids = output_ids[0][input_len:]
+        content = str(tokenizer.decode(generated_ids, skip_special_tokens=True)).strip()
+        return LLMChatCompletion(
+            content=content,
+            tokens_in=input_len,
+            tokens_out=int(generated_ids.shape[0]),
+            cost_usd=0.0,
+            model=self._model_name,
+        )
+
+    async def complete_json(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> LLMChatCompletion:
+        try:
+            return await asyncio.to_thread(
+                self._generate_sync,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+        except BackendError:
+            raise
+        except Exception as exc:
+            raise BackendError(f"Local LoRA inference failed: {exc}") from exc
 
 
 class HostedFallbackClient:
@@ -237,13 +381,23 @@ class ScorerBackends:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> ScorerBackends:
-        """Instantiate HTTP backends from environment-based Settings."""
-        return cls(
-            local=LocalLlamaClient(
+        """Instantiate local and hosted backends from environment-based Settings."""
+        local: ScoringBackendClient
+        if settings.scorer_backend == "local_lora":
+            local = LocalLoraClient(
+                adapter_dir=settings.lora_adapter_dir,
+                base_model=settings.lora_base_model,
+                model_name=settings.local_model_name or "scorer-qwen2.5-1.5b-lora",
+                max_new_tokens=settings.lora_max_new_tokens,
+            )
+        else:
+            local = LocalLlamaClient(
                 base_url=settings.llama_server_url,
                 model_name=settings.local_model_name,
                 timeout_seconds=settings.timeout_seconds,
-            ),
+            )
+        return cls(
+            local=local,
             fallback=HostedFallbackClient(
                 base_url=settings.llm_base_url,
                 api_key=settings.llm_api_key,

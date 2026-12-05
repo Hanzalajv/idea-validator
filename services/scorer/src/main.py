@@ -72,6 +72,7 @@ def create_app(
             )
         return {
             "status": "ready",
+            "scorer_backend": cfg.scorer_backend,
             "use_local_scorer": cfg.use_local_scorer,
             "local_ready": local_ok,
             "fallback_ready": fallback_ok,
@@ -90,6 +91,7 @@ def create_app(
                 backends=svc_backends,
                 rubrics_dir=cfg.rubrics_dir,
                 use_local_scorer=cfg.use_local_scorer,
+                scorer_backend=cfg.scorer_backend,
             )
         except BackendError as exc:
             raise HTTPException(

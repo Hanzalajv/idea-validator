@@ -273,3 +273,118 @@ def test_hosted_first_skips_local_when_use_local_scorer_false(
         model_name=cfg.llm_model,
     )
     assert hc._base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+
+
+def test_scorer_backend_env_routing_and_graceful_default(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from services.scorer.src.backends import HostedFallbackClient, LocalLoraClient
+
+    monkeypatch.setenv("LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/")
+    monkeypatch.setenv("LLM_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.delenv("LOCAL_SCORER_URL", raising=False)
+    monkeypatch.delenv("LLAMA_SERVER_URL", raising=False)
+    monkeypatch.delenv("USE_LOCAL_SCORER", raising=False)
+
+    # Unset SCORER_BACKEND with missing weights -> defaults gracefully to hosted
+    monkeypatch.delenv("SCORER_BACKEND", raising=False)
+    monkeypatch.setenv("LORA_ADAPTER_DIR", str(tmp_path / "missing_adapter"))
+    default_cfg = Settings.from_env()
+    assert default_cfg.scorer_backend == "hosted"
+    assert default_cfg.use_local_scorer is False
+
+    # Explicit SCORER_BACKEND=local_lora selects LocalLoraClient and falls back cleanly
+    monkeypatch.setenv("SCORER_BACKEND", "local_lora")
+    lora_cfg = Settings.from_env()
+    assert lora_cfg.scorer_backend == "local_lora"
+    assert lora_cfg.use_local_scorer is True
+    backends = ScorerBackends.from_settings(lora_cfg)
+    assert isinstance(backends.local, LocalLoraClient)
+    assert isinstance(backends.fallback, HostedFallbackClient)
+
+
+def test_local_lora_schema_error_retries_once_and_missing_weights_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from services.scorer.src.backends import LocalLoraClient
+
+    # 1) Schema error (score out of [0, 5]) from local LoRA triggers 1 retry and succeeds
+    bad_schema = LLMChatCompletion(
+        content=json.dumps(
+            {
+                "dimension": "demand_pain",
+                "score": 9.5,
+                "confidence": 0.9,
+                "evidence_ids": ["ev_hn_001"],
+                "features": {"n_sources": 4},
+                "reason": "Score exceeded 5.0.",
+                "rubric_version": "demand_pain@v1",
+                "model": "scorer-qwen2.5-1.5b-lora",
+            }
+        ),
+        model="scorer-qwen2.5-1.5b-lora",
+    )
+    local_lora = ScriptedBackend([bad_schema, _valid_completion("scorer-qwen2.5-1.5b-lora")])
+    hosted_unused = ScriptedBackend([])
+    tracer = RecordingTracer()
+    lora_settings = Settings(
+        llama_server_url="",
+        local_model_name="scorer-qwen2.5-1.5b-lora",
+        llm_base_url="https://hosted.mock/v1",
+        llm_api_key="test-key",
+        llm_model="gemini-3.5-flash-lite",
+        agentops_url="http://agentops.mock",
+        kb_url="",
+        rubrics_dir=REPO_RUBRICS_DIR,
+        timeout_seconds=10.0,
+        use_local_scorer=True,
+        scorer_backend="local_lora",
+        lora_adapter_dir=tmp_path / "missing_adapter",
+    )
+    app = create_app(
+        lora_settings,
+        backends=ScorerBackends(local=local_lora, fallback=hosted_unused, tracer=tracer),
+    )
+    client = TestClient(app)
+
+    resp = client.post("/score", json=_sample_score_payload())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["used_fallback"] is False
+    assert body["retries"] == 1
+    assert len(local_lora.calls) == 2
+    assert len(hosted_unused.calls) == 0
+    assert tracer.records[0].tool == "local_lora"
+
+    # 2) Missing LoRA adapter weights raise BackendError -> /ready stays healthy
+    #    via fallback and POST /score falls back to hosted Gemini + logs warning
+    _ = monkeypatch
+    real_missing_lora = LocalLoraClient(adapter_dir=tmp_path / "does_not_exist")
+    hosted_ok = ScriptedBackend([_valid_completion("gemini-3.5-flash-lite")], healthy=True)
+    tracer_fb = RecordingTracer()
+    app_fb = create_app(
+        lora_settings,
+        backends=ScorerBackends(local=real_missing_lora, fallback=hosted_ok, tracer=tracer_fb),
+    )
+    client_fb = TestClient(app_fb)
+
+    ready_resp = client_fb.get("/ready")
+    assert ready_resp.status_code == 200
+    assert ready_resp.json()["scorer_backend"] == "local_lora"
+    assert ready_resp.json()["local_ready"] is False
+    assert ready_resp.json()["fallback_ready"] is True
+
+    with caplog.at_level("WARNING"):
+        score_resp = client_fb.post("/score", json=_sample_score_payload())
+    assert score_resp.status_code == 200
+    fb_body = score_resp.json()
+    assert fb_body["used_fallback"] is True
+    assert fb_body["model"] == "gemini-3.5-flash-lite"
+    assert len(hosted_ok.calls) == 1
+    assert tracer_fb.records[0].tool == "hosted_fallback"
+    assert "not found" in (tracer_fb.records[0].error or "")
+    assert "falling back to hosted model" in caplog.text
