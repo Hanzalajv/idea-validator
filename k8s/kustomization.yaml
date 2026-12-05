@@ -19,3 +19,4 @@ resources:
   - apps/kb.yaml
   - apps/analyst.yaml
   - apps/ingestion-job.yaml
+  - apps/autoscaling.yaml

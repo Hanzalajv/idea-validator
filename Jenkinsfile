@@ -30,7 +30,7 @@ pipeline {
             steps {
                 sh 'pytest tests/test_k8s_and_ci_manifests.py -v'
                 sh 'kubectl kustomize k8s > /tmp/idea-validator-manifests.yaml'
-                sh 'kubeconform -strict -summary -skip Kustomization /tmp/idea-validator-manifests.yaml'
+                sh 'kubeconform -strict -summary -skip Kustomization,VerticalPodAutoscaler /tmp/idea-validator-manifests.yaml'
             }
         }
 
