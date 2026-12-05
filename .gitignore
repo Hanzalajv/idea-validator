@@ -18,7 +18,7 @@ build/
 *.safetensors
 *.bin
 models/
-
+*.zip
 # Node / UI
 node_modules/
 services/ui/node_modules/
