@@ -3,31 +3,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from libs.schemas import EvidenceItem, StudentProfile
 from services.ideation.src.config import Settings
-from services.ideation.src.models import CandidateIdea, IdeationLLMClient, NicheGap
-
-
-def _parse_json_object(raw: str) -> dict[str, Any]:
-    stripped = raw.strip()
-    if stripped.startswith("```"):
-        lines = stripped.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip() == "```":
-            lines = lines[:-1]
-        stripped = "\n".join(lines).strip()
-    elif "{" in stripped and "}" in stripped and not stripped.startswith("{"):
-        start = stripped.find("{")
-        end = stripped.rfind("}")
-        if end > start:
-            stripped = stripped[start : end + 1].strip()
-    parsed = json.loads(stripped)
-    if not isinstance(parsed, dict):
-        raise ValueError("Ideation LLM response must be a JSON object.")
-    return parsed
+from services.ideation.src.models import (
+    CandidateIdea,
+    IdeationLLMClient,
+    NicheGap,
+    complete_json_object,
+)
 
 
 async def propose_ideas(
@@ -59,19 +43,34 @@ async def propose_ideas(
         sort_keys=True,
     )
 
-    raw = await llm_client.complete_json(
+    data = await complete_json_object(
+        llm_client,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model=resolved_model,
     )
-    data = _parse_json_object(raw)
     raw_ideas = data.get("ideas", [])
     if not isinstance(raw_ideas, list):
         raise ValueError("Ideator response 'ideas' field must be a list.")
 
     candidates: list[CandidateIdea] = []
-    for entry in raw_ideas[:count]:
-        idea = CandidateIdea.model_validate(entry)
-        filtered_ids = [ev_id for ev_id in idea.evidence_ids if ev_id in valid_ids]
-        candidates.append(idea.model_copy(update={"evidence_ids": filtered_ids}))
+    for idx, entry in enumerate(raw_ideas[:count]):
+        if not isinstance(entry, dict):
+            continue
+        normalized = {
+            "idea_id": str(entry.get("idea_id") or f"idea_{idx + 1}"),
+            "title": str(entry.get("title") or f"Candidate Idea {idx + 1}"),
+            "summary": str(entry.get("summary") or entry.get("description") or ""),
+            "target_user": str(entry.get("target_user") or "Developers"),
+            "niche": str(entry.get("niche") or "General"),
+            "evidence_ids": [
+                str(ev_id)
+                for ev_id in (entry.get("evidence_ids") or [])
+                if str(ev_id) in valid_ids
+            ],
+            "gaps_addressed": [
+                str(g) for g in (entry.get("gaps_addressed") or []) if g is not None
+            ],
+        }
+        candidates.append(CandidateIdea.model_validate(normalized))
     return candidates

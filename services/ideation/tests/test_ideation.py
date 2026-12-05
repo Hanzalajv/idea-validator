@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 
 from libs.schemas import (
@@ -17,7 +18,12 @@ from services.critic.src.claim_checker import check_claims
 from services.ideation.src.debate import HARD_MAX_ROUNDS, run_debate
 from services.ideation.src.gap_analyst import enrich_ideas
 from services.ideation.src.ideator import propose_ideas
-from services.ideation.src.models import CandidateIdea, NicheGap
+from services.ideation.src.models import (
+    CandidateIdea,
+    NicheGap,
+    OpenAIIdeationLLMClient,
+    parse_json_payload,
+)
 from services.ideation.src.skeptic import challenge_scores
 
 
@@ -61,6 +67,7 @@ class ScriptedIdeationLLM:
     def __init__(self, responses: list[str]) -> None:
         self._responses = list(responses)
         self.calls: int = 0
+        self.system_prompts: list[str] = []
 
     async def complete_json(
         self,
@@ -69,8 +76,9 @@ class ScriptedIdeationLLM:
         user_prompt: str,
         model: str,
     ) -> str:
-        _ = (system_prompt, user_prompt, model)
+        _ = (user_prompt, model)
         self.calls += 1
+        self.system_prompts.append(system_prompt)
         return self._responses.pop(0)
 
 
@@ -262,5 +270,135 @@ async def test_debate_respects_max_3_rounds_and_critic_filtering() -> None:
     assert llm.calls == 3
     assert [i.idea_id for i in result.dropped_ideas] == ["idea_weak"]
     assert [i.idea_id for i in result.surviving_ideas] == ["idea_strong"]
+    assert result.dropped_count == 1
+    assert len(result.dropped_candidates) == 1
+    dropped = result.dropped_candidates[0]
+    assert dropped.idea_id == "idea_weak"
+    assert dropped.title == "Generic PR Summary Bot"
+    assert dropped.round == 1
+    assert dropped.reason == "Generic PR summary bots already exist on GitHub Marketplace."
+    assert dropped.evidence_ids == ["ev_gh_001"]
     assert result.history[0].accepted_objections == 1
     assert result.history[0].rejected_objections == 1
+
+
+@pytest.mark.asyncio
+async def test_json_sanitization_strips_fences_and_trailing_commas() -> None:
+    evidence = _sample_evidence()
+    niches = [
+        NicheGap(
+            niche_id="niche_ci",
+            name="CI Failure Intelligence",
+            trend_label="rising",
+            gaps=["Missing cross-run flake clustering"],
+        )
+    ]
+
+    fenced_with_trailing_commas = """Here are the candidates:
+```json
+{
+  "ideas": [
+    {
+      "idea_id": "idea_clean_1",
+      "title": "CI Triage Studio",
+      "summary": "Clusters recurring CI failures with root-cause citations.",
+      "target_user": "Python teams",
+      "niche": "CI Failure Intelligence",
+      "evidence_ids": ["ev_hn_001",],
+      "gaps_addressed": ["Missing cross-run flake clustering",],
+    },
+  ],
+}
+```
+Hope this helps!"""
+
+    llm = ScriptedIdeationLLM(responses=[fenced_with_trailing_commas])
+    ideas = await propose_ideas(
+        profile=_sample_profile(),
+        niches=niches,
+        evidence=evidence,
+        llm_client=llm,
+        count=1,
+    )
+    assert llm.calls == 1
+    assert len(ideas) == 1
+    assert ideas[0].idea_id == "idea_clean_1"
+    assert ideas[0].evidence_ids == ["ev_hn_001"]
+    assert parse_json_payload('```json\n[\n  {"ok": true,},\n]\n```') == [{"ok": True}]
+
+
+@pytest.mark.asyncio
+async def test_json_decode_error_retries_and_hardens_openai_request() -> None:
+    evidence = _sample_evidence()
+    niches = [
+        NicheGap(
+            niche_id="niche_ci",
+            name="CI Failure Intelligence",
+            trend_label="rising",
+            gaps=["Flake clustering"],
+        )
+    ]
+
+    malformed = '{\n  ideas: [\n    {title: "unquoted"}\n  ]\n}'
+    valid_after_retry = json.dumps(
+        {
+            "ideas": [
+                {
+                    "idea_id": "idea_retried",
+                    "title": "Flake Cluster Bot",
+                    "summary": "Automated CI flake clustering.",
+                    "target_user": "Backend devs",
+                    "niche": "CI Failure Intelligence",
+                    "evidence_ids": ["ev_hn_001"],
+                    "gaps_addressed": ["Flake clustering"],
+                }
+            ]
+        }
+    )
+
+    llm = ScriptedIdeationLLM(responses=[malformed, valid_after_retry])
+    ideas = await propose_ideas(
+        profile=_sample_profile(),
+        niches=niches,
+        evidence=evidence,
+        llm_client=llm,
+        count=1,
+    )
+    assert llm.calls == 2
+    assert "RFC 8259 JSON" in llm.system_prompts[1]
+    assert ideas[0].idea_id == "idea_retried"
+
+    sent_payloads: list[dict[str, object]] = []
+    http_responses = [
+        malformed,
+        "```json\n{\n  \"ideas\": [{\"idea_id\": \"ok\",}],\n}\n```",
+    ]
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        sent_payloads.append(json.loads(request.content.decode("utf-8")))
+        content = http_responses.pop(0)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": content}}]},
+        )
+
+    transport = httpx.MockTransport(_handler)
+    async with httpx.AsyncClient(transport=transport) as http_client:
+        openai_client = OpenAIIdeationLLMClient(
+            base_url="https://mock.llm.local/v1",
+            api_key="test-key",
+            http_client=http_client,
+        )
+        raw_json = await openai_client.complete_json(
+            system_prompt="Return JSON.",
+            user_prompt="Generate ideas.",
+            model="gemini-3.5-flash-lite",
+        )
+
+    assert len(sent_payloads) == 2
+    assert sent_payloads[0]["response_format"] == {"type": "json_object"}
+    assert int(sent_payloads[0]["max_tokens"]) >= 4096  # type: ignore[call-overload]
+    retry_messages = sent_payloads[1]["messages"]
+    assert isinstance(retry_messages, list)
+    assert "RFC 8259 JSON" in str(retry_messages[0]["content"])
+    assert json.loads(raw_json) == {"ideas": [{"idea_id": "ok"}]}

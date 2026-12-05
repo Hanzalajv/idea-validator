@@ -25,8 +25,9 @@ from services.critic.src.claim_checker import ChallengeRequest, SkepticObjection
 from services.ideation.src.debate import run_debate
 from services.ideation.src.gap_analyst import enrich_ideas
 from services.ideation.src.ideator import propose_ideas
-from services.ideation.src.models import CandidateIdea, DebateResult
+from services.ideation.src.models import CandidateIdea, DebateResult, DroppedCandidate
 from services.ideation.src.skeptic import challenge_scores
+from services.orchestrator.src.cache import make_validate_cache_key
 from services.orchestrator.src.clients import DownstreamError, ServiceClients
 from services.orchestrator.src.run_manager import RunManager
 from services.validators.src.base import score_dimension_with_abstention
@@ -75,6 +76,7 @@ class ValidateOutcome(BaseModel):
     verdict: Verdict | None = None
     clarifying_questions: list[str] = Field(default_factory=list)
     evidence: list[EvidenceItem] = Field(default_factory=list)
+    cache_hit: bool = False
     error: str | None = None
     traces_emitted: int = 0
 
@@ -108,6 +110,8 @@ class DiscoverOutcome(BaseModel):
     status: str
     debate: DebateResult | None = None
     ranked_ideas: list[RankedIdeaResult] = Field(default_factory=list)
+    dropped_candidates: list[DroppedCandidate] = Field(default_factory=list)
+    dropped_count: int = 0
     error: str | None = None
 
 
@@ -154,6 +158,7 @@ async def _emit_trace(
     latency_ms: int = 0,
     retries: int = 0,
     model: str | None = None,
+    cache_hit: bool = False,
     error: str | None = None,
 ) -> None:
     record = TraceRecord(
@@ -169,7 +174,7 @@ async def _emit_trace(
         latency_ms=latency_ms,
         retries=retries,
         model=model,
-        cache_hit=False,
+        cache_hit=cache_hit,
         error=error,
         ts=datetime.now(UTC).isoformat(),
     )
@@ -430,6 +435,61 @@ async def run_validate(
 
     clean_idea = input_scan.sanitized_text
 
+    # 1b. Redis Verdict Cache lookup (zero LLM calls on identical input/profile/rubric)
+    cache_key: str | None = None
+    if clients.verdict_cache is not None:
+        cache_key = make_validate_cache_key(
+            idea_id=body.idea_id,
+            idea_text=clean_idea,
+            profile=body.profile,
+            rubrics_dir=rubrics_dir,
+        )
+        cached_payload, cache_hit = clients.verdict_cache.get_json(cache_key)
+        if cache_hit and cached_payload and "verdict" in cached_payload:
+            cached_verdict = Verdict.model_validate(
+                cached_payload["verdict"]
+            ).model_copy(update={"run_id": run_id, "version": body.version})
+            cached_evidence = [
+                EvidenceItem.model_validate(item)
+                for item in cached_payload.get("evidence", [])
+            ]
+            run_manager.emit_event(
+                run_id,
+                "tool_call",
+                agent="orchestrator",
+                step="verdict_cache",
+                payload={"cache_hit": True, "cache_key": cache_key},
+            )
+            await _emit_trace(
+                clients=clients,
+                run_manager=run_manager,
+                run_id=run_id,
+                agent="orchestrator",
+                kind="decision",
+                tool="redis_cache",
+                input_text=body.idea_id,
+                output_text=(
+                    f"cache_hit=True verdict={cached_verdict.verdict} "
+                    f"score={cached_verdict.score}"
+                ),
+                cost_usd=0.0,
+                cache_hit=True,
+            )
+            outcome = ValidateOutcome(
+                run_id=run_id,
+                status="completed",
+                verdict=cached_verdict,
+                evidence=cached_evidence,
+                cache_hit=True,
+                traces_emitted=1,
+            )
+            run_manager.finish_run(
+                run_id,
+                status="completed",
+                result=outcome.model_dump(mode="json"),
+            )
+            return outcome
+
     # 2. Evidence Retrieval + Poisoned Webpage Guardrail
     run_manager.emit_event(
         run_id,
@@ -671,8 +731,17 @@ async def run_validate(
         status="completed",
         verdict=verdict_obj,
         evidence=sanitized_evidence,
+        cache_hit=False,
         traces_emitted=traces_count,
     )
+    if clients.verdict_cache is not None and cache_key is not None and not kb_timed_out:
+        clients.verdict_cache.set_json(
+            cache_key,
+            {
+                "verdict": verdict_obj.model_dump(mode="json"),
+                "evidence": [ev.model_dump(mode="json") for ev in sanitized_evidence],
+            },
+        )
     run_manager.finish_run(
         run_id,
         status="completed",
@@ -699,7 +768,10 @@ async def run_discover(
         payload={"query": body.query},
     )
 
-    niches = await clients.analyst.get_niches()
+    try:
+        niches = await clients.analyst.get_niches()
+    except DownstreamError:
+        niches = []
     query_text = body.query.strip() or ", ".join(body.profile.interests) or "developer tools"
     try:
         raw_evidence = await _retrieve_diverse_evidence(
@@ -747,25 +819,39 @@ async def run_discover(
         step="propose_and_debate",
         payload={"niches_count": len(niches)},
     )
-    proposed = await propose_ideas(
-        profile=body.profile,
-        niches=niches,
-        evidence=sanitized_evidence,
-        llm_client=clients.ideation_llm,
-        count=body.max_ideas,
-    )
-    enriched = await enrich_ideas(
-        ideas=proposed,
-        evidence=sanitized_evidence,
-        llm_client=clients.ideation_llm,
-    )
-    debate_res = await run_debate(
-        ideas=enriched,
-        evidence=sanitized_evidence,
-        llm_client=clients.ideation_llm,
-        critic_client=clients.critic,
-        max_rounds=3,
-    )
+    try:
+        proposed = await propose_ideas(
+            profile=body.profile,
+            niches=niches,
+            evidence=sanitized_evidence,
+            llm_client=clients.ideation_llm,
+            count=body.max_ideas,
+        )
+        enriched = await enrich_ideas(
+            ideas=proposed,
+            evidence=sanitized_evidence,
+            llm_client=clients.ideation_llm,
+        )
+        debate_res = await run_debate(
+            ideas=enriched,
+            evidence=sanitized_evidence,
+            llm_client=clients.ideation_llm,
+            critic_client=clients.critic,
+            max_rounds=3,
+        )
+    except Exception as exc:
+        outcome = DiscoverOutcome(
+            run_id=run_id,
+            status="failed",
+            error=f"Discover ideation/debate failed: {exc}",
+        )
+        run_manager.finish_run(
+            run_id,
+            status="failed",
+            result=outcome.model_dump(mode="json"),
+            error=outcome.error,
+        )
+        return outcome
 
     ranked: list[RankedIdeaResult] = []
     for candidate in debate_res.surviving_ideas:
@@ -813,6 +899,8 @@ async def run_discover(
         status="completed",
         debate=debate_res,
         ranked_ideas=ranked,
+        dropped_candidates=debate_res.dropped_candidates,
+        dropped_count=len(debate_res.dropped_candidates),
     )
     run_manager.finish_run(
         run_id,

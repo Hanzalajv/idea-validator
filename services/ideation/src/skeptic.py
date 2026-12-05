@@ -6,11 +6,11 @@ import json
 
 from libs.schemas import DimensionScore, EvidenceItem
 from services.ideation.src.config import Settings
-from services.ideation.src.ideator import _parse_json_object
 from services.ideation.src.models import (
     CandidateIdea,
     IdeationLLMClient,
     SkepticObjection,
+    complete_json_object,
 )
 
 
@@ -40,17 +40,37 @@ async def critique_ideas(
         },
         sort_keys=True,
     )
-    raw = await llm_client.complete_json(
+    data = await complete_json_object(
+        llm_client,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model=resolved_model,
     )
-    data = _parse_json_object(raw)
     raw_objections = data.get("objections", [])
     if not isinstance(raw_objections, list):
         raise ValueError("Skeptic response 'objections' field must be a list.")
 
-    return [SkepticObjection.model_validate(item) for item in raw_objections]
+    objections: list[SkepticObjection] = []
+    for item in raw_objections:
+        if not isinstance(item, dict):
+            continue
+        claim = str(item.get("claim") or "").strip()
+        idea_id = str(item.get("idea_id") or "").strip()
+        if not claim or not idea_id:
+            continue
+        objections.append(
+            SkepticObjection.model_validate(
+                {
+                    "idea_id": idea_id,
+                    "dimension": item.get("dimension"),
+                    "claim": claim,
+                    "evidence_ids": [
+                        str(ev) for ev in (item.get("evidence_ids") or []) if ev
+                    ],
+                }
+            )
+        )
+    return objections
 
 
 async def challenge_scores(
@@ -79,14 +99,34 @@ async def challenge_scores(
         },
         sort_keys=True,
     )
-    raw = await llm_client.complete_json(
+    data = await complete_json_object(
+        llm_client,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model=resolved_model,
     )
-    data = _parse_json_object(raw)
     raw_objections = data.get("objections", [])
     if not isinstance(raw_objections, list):
         raise ValueError("Skeptic challenge response 'objections' field must be a list.")
 
-    return [SkepticObjection.model_validate(item) for item in raw_objections]
+    objections: list[SkepticObjection] = []
+    for item in raw_objections:
+        if not isinstance(item, dict):
+            continue
+        claim = str(item.get("claim") or "").strip()
+        idea_id = str(item.get("idea_id") or "").strip()
+        if not claim or not idea_id:
+            continue
+        objections.append(
+            SkepticObjection.model_validate(
+                {
+                    "idea_id": idea_id,
+                    "dimension": item.get("dimension"),
+                    "claim": claim,
+                    "evidence_ids": [
+                        str(ev) for ev in (item.get("evidence_ids") or []) if ev
+                    ],
+                }
+            )
+        )
+    return objections

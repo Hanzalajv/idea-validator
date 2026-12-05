@@ -24,7 +24,15 @@ from libs.db.models import (
     User,
     VerdictRecord,
 )
-from libs.schemas import StudentProfile
+from libs.schemas import (
+    DimensionScore as SchemaDimensionScore,
+)
+from libs.schemas import (
+    GateResults,
+    SensitivityResult,
+    StudentProfile,
+    Verdict,
+)
 from services.gateway.src.cache import VerdictCache, compute_profile_hash
 from services.gateway.src.config import Settings, get_settings
 from services.gateway.src.main import create_app
@@ -411,3 +419,116 @@ def test_ideas_versions_and_compare_six_dimensions(
     assert [d["dimension"] for d in compare_body["a"]["dimension_scores"]] == [
         d[0] for d in dimensions
     ]
+
+
+def test_post_ideas_persists_versions_verdicts_and_dimensions(
+    test_ctx: tuple[TestClient, sessionmaker[Session], FakeRedis],
+) -> None:
+    client, _session_factory, _ = test_ctx
+    _, headers = _register_and_auth(client, "save-idea@example.com")
+    dimensions = [
+        ("demand_pain", 4.2),
+        ("competition", 3.1),
+        ("differentiation", 3.8),
+        ("feasibility", 4.3),
+        ("risk", 3.9),
+        ("learning", 4.1),
+    ]
+
+    def _build_verdict(version: int, run_id: str, score: float, label: str) -> dict[str, Any]:
+        dim_scores = [
+            SchemaDimensionScore(
+                dimension=dim_name,
+                score=dim_score,
+                confidence=0.84,
+                features={},
+                evidence_ids=[f"ev_{dim_name}_{version}"],
+                reason=f"Verified evidence for {dim_name} v{version}.",
+                rubric_version="v1.0",
+                model="gemini-2.5-flash-lite",
+            )
+            for dim_name, dim_score in dimensions
+        ]
+        verdict = Verdict(
+            idea_id="idea_ci_saved",
+            version=version,
+            run_id=run_id,
+            verdict=label,
+            stability="STABLE",
+            score=score,
+            confidence=0.84,
+            gates=GateResults(
+                evidence="pass",
+                feasibility="pass",
+                risk="pass",
+                duplicate="pass",
+                details={},
+            ),
+            weights={d: 100.0 / 6.0 for d, _ in dimensions},
+            thresholds={"T_go": 70.0, "T_no": 50.0, "floor": 1.5, "min_confidence": 0.5},
+            scores=dim_scores,
+            weakest_dimension="competition",
+            what_would_make_go=[],
+            sensitivity=SensitivityResult(runs=10, flipped=0, flipped_by=[]),
+            versions={"rubric": "v1", "config": "v1"},
+        )
+        return verdict.model_dump(mode="json")
+
+    save_v1 = client.post(
+        "/ideas",
+        headers=headers,
+        json={
+            "title": "CI Flake Root-Cause Triage",
+            "text": "Automated root-cause clustering for flaky CI logs.",
+            "source": "own",
+            "version": 1,
+            "verdict": _build_verdict(1, "run_save_v1", 68.0, "PIVOT"),
+            "evidence": [],
+        },
+    )
+    assert save_v1.status_code == 201
+    v1_body = save_v1.json()
+    assert v1_body["version"] == 1
+    assert v1_body["score"] == 68.0
+    saved_idea_id = v1_body["idea_id"]
+
+    save_v2 = client.post(
+        "/ideas",
+        headers=headers,
+        json={
+            "idea_id": saved_idea_id,
+            "title": "CI Flake Root-Cause Triage",
+            "text": "What-If: 25 hrs/week focused on GitHub Actions Python repos.",
+            "source": "own",
+            "version": 2,
+            "verdict": _build_verdict(2, "run_save_v2", 79.5, "GO"),
+            "evidence": [],
+        },
+    )
+    assert save_v2.status_code == 201
+    v2_body = save_v2.json()
+    assert v2_body["idea_id"] == saved_idea_id
+    assert v2_body["version"] == 2
+    assert v2_body["verdict"] == "GO"
+
+    list_resp = client.get("/ideas", headers=headers)
+    assert list_resp.status_code == 200
+    items = list_resp.json()["ideas"]
+    assert len(items) == 1
+    assert items[0]["id"] == saved_idea_id
+    assert items[0]["latest_version"]["version"] == 2
+    assert items[0]["latest_verdict"]["score"] == 79.5
+
+    versions_resp = client.get(f"/ideas/{saved_idea_id}/versions", headers=headers)
+    assert versions_resp.status_code == 200
+    versions_data = versions_resp.json()["versions"]
+    assert [v["version"] for v in versions_data] == [1, 2]
+    assert versions_data[0]["verdicts"][0]["verdict"] == "PIVOT"
+    assert versions_data[1]["verdicts"][0]["verdict"] == "GO"
+
+    compare_resp = client.get(
+        f"/compare?a={saved_idea_id}&b={saved_idea_id}",
+        headers=headers,
+    )
+    assert compare_resp.status_code == 200
+    assert len(compare_resp.json()["a"]["dimension_scores"]) == 6

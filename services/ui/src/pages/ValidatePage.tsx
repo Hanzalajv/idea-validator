@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { apiClient, subscribeRunEvents } from "../api/client";
+import { apiClient, getStoredToken, subscribeRunEvents } from "../api/client";
 import { BudgetApprovalModal } from "../components/BudgetApprovalModal";
 import { KineticButton } from "../components/KineticButton";
 import { LiveProgressPanel } from "../components/LiveProgressPanel";
@@ -50,6 +50,12 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
   const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [evidence, setEvidence] = useState<EvidenceItem[]>([]);
+  const [cacheHit, setCacheHit] = useState(false);
+  const [savedIdeaUuid, setSavedIdeaUuid] = useState<string | null>(null);
+  const [savedVersion, setSavedVersion] = useState<number | null>(null);
+  const [saveStatus, setSaveStatus] = useState<string | null>(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const savedIdeaUuidRef = useRef<string | null>(null);
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
 
@@ -66,6 +72,43 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
     };
   }, []);
 
+  async function persistIdeaVerdict(params: {
+    ideaDbId: string | null;
+    titleText: string;
+    descriptionText: string;
+    versionNum: number;
+    verdictObj: Verdict;
+    evidenceItems: EvidenceItem[];
+  }) {
+    if (!getStoredToken()) {
+      setSaveStatus("Sign in from Builder Dossier and click Save to History.");
+      return;
+    }
+    setSaveBusy(true);
+    try {
+      const saved = await apiClient.saveIdea({
+        idea_id: params.ideaDbId,
+        title: params.titleText,
+        text: params.descriptionText,
+        source: "own",
+        version: params.versionNum,
+        verdict: params.verdictObj,
+        evidence: params.evidenceItems,
+        profile,
+      });
+      savedIdeaUuidRef.current = saved.idea_id;
+      setSavedIdeaUuid(saved.idea_id);
+      setSavedVersion(saved.version);
+      setSaveStatus(`Saved to History (v${saved.version})`);
+    } catch (err) {
+      setSaveStatus(
+        err instanceof Error ? `Save failed: ${err.message}` : "Save to History failed.",
+      );
+    } finally {
+      setSaveBusy(false);
+    }
+  }
+
   async function submitIdea(textToSubmit: string) {
     unsubscribeRef.current?.();
     setErrorMessage(null);
@@ -73,10 +116,17 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
     setWhatIfOutcome(null);
     setVerdict(null);
     setEvidence([]);
+    setCacheHit(false);
+    savedIdeaUuidRef.current = null;
+    setSavedIdeaUuid(null);
+    setSavedVersion(null);
+    setSaveStatus(null);
     setClarifyingQuestions([]);
     setEvents([]);
     setSpentUsd(0);
     setRunStatus("running");
+
+    const titleForSave = ideaId.trim() || textToSubmit.slice(0, 80) || "Untitled Idea";
 
     try {
       const started = await apiClient.startValidate({
@@ -95,7 +145,18 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
         setRunStatus(outcome.status);
         setVerdict(outcome.verdict);
         setEvidence(outcome.evidence ?? []);
+        setCacheHit(Boolean(outcome.cache_hit));
         setClarifyingQuestions(outcome.clarifying_questions);
+        if (outcome.verdict) {
+          await persistIdeaVerdict({
+            ideaDbId: null,
+            titleText: titleForSave,
+            descriptionText: textToSubmit,
+            versionNum: outcome.verdict.version,
+            verdictObj: outcome.verdict,
+            evidenceItems: outcome.evidence ?? [],
+          });
+        }
         return;
       }
 
@@ -123,9 +184,20 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
           if (result) {
             setVerdict(result.verdict);
             setEvidence(result.evidence ?? []);
+            setCacheHit(Boolean(result.cache_hit));
             setClarifyingQuestions(result.clarifying_questions ?? []);
             if (result.error) {
               setErrorMessage(result.error);
+            }
+            if (result.verdict) {
+              await persistIdeaVerdict({
+                ideaDbId: null,
+                titleText: titleForSave,
+                descriptionText: textToSubmit,
+                versionNum: result.verdict.version,
+                verdictObj: result.verdict,
+                evidenceItems: result.evidence ?? [],
+              });
             }
           } else if (summary.error) {
             setErrorMessage(summary.error);
@@ -185,6 +257,14 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
         change: suggestion.change,
       });
       setWhatIfOutcome(outcome);
+      await persistIdeaVerdict({
+        ideaDbId: savedIdeaUuidRef.current ?? savedIdeaUuid,
+        titleText: ideaId.trim() || ideaText.slice(0, 80) || "Untitled Idea",
+        descriptionText: `${ideaText}\n[What-If v${outcome.version}: ${suggestion.change}]`.trim(),
+        versionNum: outcome.version,
+        verdictObj: outcome.verdict,
+        evidenceItems: evidence,
+      });
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "What-If re-run failed.",
@@ -323,6 +403,49 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
 
       {challengeNotice ? <p className="banner-info">{challengeNotice}</p> : null}
       {errorMessage ? <p className="banner-error">{errorMessage}</p> : null}
+
+      {verdict ? (
+        <section className="panel panel-subtle">
+          <div className="section-header">
+            <div className="badge-group">
+              {cacheHit ? (
+                <span className="badge badge-go">CACHE HIT · $0.00</span>
+              ) : (
+                <span className="mono muted-note">LIVE RUN</span>
+              )}
+              {saveStatus ? (
+                <span className="mono muted-note">{saveStatus}</span>
+              ) : null}
+            </div>
+            <KineticButton
+              label={
+                saveBusy
+                  ? "Saving..."
+                  : savedVersion !== null
+                    ? `Saved to History (v${savedVersion})`
+                    : "Save to History"
+              }
+              className="btn btn-secondary btn-sm"
+              disabled={saveBusy}
+              onClick={() => {
+                const targetVerdict = whatIfOutcome?.verdict ?? verdict;
+                const targetText = whatIfOutcome
+                  ? `${ideaText}\n[What-If v${whatIfOutcome.version}]`.trim()
+                  : ideaText;
+                void persistIdeaVerdict({
+                  ideaDbId: savedIdeaUuidRef.current ?? savedIdeaUuid,
+                  titleText:
+                    ideaId.trim() || ideaText.slice(0, 80) || "Untitled Idea",
+                  descriptionText: targetText,
+                  versionNum: targetVerdict.version,
+                  verdictObj: targetVerdict,
+                  evidenceItems: evidence,
+                });
+              }}
+            />
+          </div>
+        </section>
+      ) : null}
 
       {verdict ? (
         <VerdictCard

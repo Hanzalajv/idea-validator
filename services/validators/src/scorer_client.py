@@ -85,6 +85,16 @@ class ScorerClient(Protocol):
     ) -> ScorerResult: ...
 
 
+def _retry_delay_seconds(resp: httpx.Response, attempt: int) -> float:
+    raw_after = resp.headers.get("Retry-After", "").strip()
+    if raw_after:
+        try:
+            return min(max(float(raw_after), 0.5), 15.0)
+        except ValueError:
+            pass
+    return float(min(1.5 * (2**attempt), 15.0))
+
+
 class OpenAICompatibleLLMClient:
     """Calls an OpenAI-compatible /chat/completions endpoint with strict JSON mode."""
 
@@ -93,13 +103,14 @@ class OpenAICompatibleLLMClient:
         *,
         base_url: str,
         api_key: str,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = 45.0,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._base_url = base_url.strip().rstrip("/")
         self._api_key = api_key.strip()
-        self._timeout = timeout_seconds
+        self._timeout = max(timeout_seconds, 20.0)
         self._http_client = http_client
+        self._semaphore = asyncio.Semaphore(2)
 
     async def complete_json(
         self,
@@ -128,18 +139,32 @@ class OpenAICompatibleLLMClient:
             ],
         }
 
-        for retry_idx in range(3):
-            if self._http_client is not None:
-                resp = await self._http_client.post(url, headers=headers, json=payload)
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
-                    resp = await client.post(url, headers=headers, json=payload)
-            if resp.status_code in {429, 500, 502, 503, 504} and retry_idx < 2:
-                await asyncio.sleep(0.8 * (retry_idx + 1))
-                continue
-            resp.raise_for_status()
-            data = resp.json()
-            break
+        data: dict[str, Any] = {}
+        async with self._semaphore:
+            for retry_idx in range(5):
+                try:
+                    if self._http_client is not None:
+                        resp = await self._http_client.post(
+                            url, headers=headers, json=payload
+                        )
+                    else:
+                        async with httpx.AsyncClient(timeout=self._timeout) as client:
+                            resp = await client.post(url, headers=headers, json=payload)
+                except (httpx.TimeoutException, httpx.TransportError):
+                    if retry_idx < 4:
+                        await asyncio.sleep(min(1.5 * (2**retry_idx), 15.0))
+                        continue
+                    raise
+                if resp.status_code in {429, 500, 502, 503, 504} and retry_idx < 4:
+                    if resp.status_code == 429 and (
+                        "free_tier_requests" in resp.text or "PerDay" in resp.text
+                    ):
+                        resp.raise_for_status()
+                    await asyncio.sleep(_retry_delay_seconds(resp, retry_idx))
+                    continue
+                resp.raise_for_status()
+                data = resp.json()
+                break
 
         content = str(data["choices"][0]["message"]["content"])
         usage = data.get("usage") or {}

@@ -389,11 +389,13 @@ pre,
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
-  align-items: stretch;
+  align-items: flex-end;
 }
 
-.inline-form input[type="text"] {
+.inline-form input[type="text"],
+.compare-select-field {
   flex: 1 1 240px;
+  min-width: 0;
 }
 
 /* Kinetic Roll Buttons & Minimal Controls */

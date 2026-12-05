@@ -7,8 +7,11 @@ from typing import Any
 
 from libs.schemas import EvidenceItem
 from services.ideation.src.config import Settings
-from services.ideation.src.ideator import _parse_json_object
-from services.ideation.src.models import CandidateIdea, IdeationLLMClient
+from services.ideation.src.models import (
+    CandidateIdea,
+    IdeationLLMClient,
+    complete_json_object,
+)
 
 
 async def enrich_ideas(
@@ -39,12 +42,12 @@ async def enrich_ideas(
         sort_keys=True,
     )
 
-    raw = await llm_client.complete_json(
+    data = await complete_json_object(
+        llm_client,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model=resolved_model,
     )
-    data = _parse_json_object(raw)
     raw_enrichments = data.get("enrichments", [])
     if not isinstance(raw_enrichments, list):
         raise ValueError("Gap Analyst response 'enrichments' field must be a list.")
@@ -62,11 +65,13 @@ async def enrich_ideas(
             enriched.append(idea)
             continue
 
-        complaints = [str(c) for c in patch.get("complaints", [])]
-        missing_features = [str(f) for f in patch.get("missing_features", [])]
+        complaints = [str(c) for c in (patch.get("complaints") or []) if c is not None]
+        missing_features = [
+            str(f) for f in (patch.get("missing_features") or []) if f is not None
+        ]
         extra_ids = [
             str(ev_id)
-            for ev_id in patch.get("evidence_ids", [])
+            for ev_id in (patch.get("evidence_ids") or [])
             if str(ev_id) in valid_ids
         ]
         merged_ids = list(dict.fromkeys([*idea.evidence_ids, *extra_ids]))

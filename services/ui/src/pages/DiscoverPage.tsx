@@ -47,10 +47,20 @@ export function DiscoverPage({ profile, budgetCapUsd }: DiscoverPageProps) {
         background: false,
       });
       if ("ranked_ideas" in result) {
-        setOutcome(result as DiscoverOutcome);
+        const outcomeResult = result as DiscoverOutcome;
+        setOutcome(outcomeResult);
+        if (outcomeResult.error) {
+          setErrorMessage(outcomeResult.error);
+        }
       } else {
         const summary = await apiClient.getRun(result.run_id);
-        setOutcome((summary.result as DiscoverOutcome | null) ?? null);
+        const outcomeResult = (summary.result as DiscoverOutcome | null) ?? null;
+        setOutcome(outcomeResult);
+        if (outcomeResult?.error) {
+          setErrorMessage(outcomeResult.error);
+        } else if (summary.error) {
+          setErrorMessage(summary.error);
+        }
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Discovery run failed.");
@@ -109,56 +119,130 @@ export function DiscoverPage({ profile, budgetCapUsd }: DiscoverPageProps) {
       {errorMessage ? <p className="banner-error">{errorMessage}</p> : null}
 
       {outcome ? (
-        <section className="panel">
-          <div className="section-header">
-            <h3>Ranked Candidate Ideas</h3>
-            {outcome.debate ? (
-              <span className="mono muted-note">
-                ROUNDS: {outcome.debate.rounds_executed} · DROPPED:{" "}
-                {outcome.debate.dropped_ideas.length}
-              </span>
-            ) : null}
-          </div>
-
-          {outcome.ranked_ideas.length === 0 ? (
-            <p className="muted-note">No candidate ideas survived the debate filter.</p>
-          ) : (
-            <div>
-              {outcome.ranked_ideas.map((item, idx) => (
-                <article
-                  key={item.idea.idea_id}
-                  className="discover-card dossier-stagger"
-                >
-                  <div className="section-header">
-                    <div>
-                      <span className="mono muted-note">
-                        0{idx + 1} / {item.idea.niche.toUpperCase()}
-                      </span>
-                      <h3>{item.idea.title}</h3>
-                      <p className="muted-note">Target: {item.idea.target_user}</p>
-                    </div>
-                    <div className="badge-group">
-                      {item.verdict ? (
-                        <>
-                          <span className="badge badge-go">{item.verdict.verdict}</span>
-                          <span className="dim-score-pill">
-                            {item.verdict.score.toFixed(1)} / 100
-                          </span>
-                        </>
-                      ) : (
-                        <span className="badge badge-insufficient">
-                          {item.status}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <p>{item.idea.summary}</p>
-                  <p className="mono muted-note">{item.reason}</p>
-                </article>
-              ))}
+        <>
+          <section className="panel">
+            <div className="section-header">
+              <h3>Ranked Candidate Ideas</h3>
+              {outcome.debate ? (
+                <span className="mono muted-note">
+                  ROUNDS: {outcome.debate.rounds_executed} · DROPPED:{" "}
+                  {outcome.dropped_count ??
+                    outcome.debate.dropped_count ??
+                    outcome.debate.dropped_ideas.length}
+                </span>
+              ) : null}
             </div>
-          )}
-        </section>
+
+            {outcome.ranked_ideas.length === 0 ? (
+              <p className="muted-note">No candidate ideas survived the debate filter.</p>
+            ) : (
+              <div>
+                {outcome.ranked_ideas.map((item, idx) => (
+                  <article
+                    key={item.idea.idea_id}
+                    className="discover-card dossier-stagger"
+                  >
+                    <div className="section-header">
+                      <div>
+                        <span className="mono muted-note">
+                          0{idx + 1} / {item.idea.niche.toUpperCase()}
+                        </span>
+                        <h3>{item.idea.title}</h3>
+                        <p className="muted-note">Target: {item.idea.target_user}</p>
+                      </div>
+                      <div className="badge-group">
+                        {item.verdict ? (
+                          <>
+                            <span
+                              className={`badge ${
+                                item.verdict.verdict === "GO"
+                                  ? "badge-go"
+                                  : item.verdict.verdict === "PIVOT"
+                                    ? "badge-pivot"
+                                    : item.verdict.verdict === "NO-GO"
+                                      ? "badge-nogo"
+                                      : "badge-insufficient"
+                              }`}
+                            >
+                              {item.verdict.verdict}
+                            </span>
+                            <span className="dim-score-pill">
+                              {item.verdict.score.toFixed(1)} / 100
+                            </span>
+                          </>
+                        ) : (
+                          <span className="badge badge-insufficient">
+                            {item.status}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <p>{item.idea.summary}</p>
+                    <p className="mono muted-note">{item.reason}</p>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {(() => {
+            const rejected =
+              outcome.dropped_candidates && outcome.dropped_candidates.length > 0
+                ? outcome.dropped_candidates
+                : outcome.debate?.dropped_candidates &&
+                    outcome.debate.dropped_candidates.length > 0
+                  ? outcome.debate.dropped_candidates
+                  : (outcome.debate?.dropped_ideas ?? []).map((idea) => ({
+                      idea_id: idea.idea_id,
+                      title: idea.title,
+                      summary: idea.summary,
+                      description: idea.summary,
+                      round: outcome.debate?.rounds_executed ?? 1,
+                      reason: "Eliminated by Skeptic vs. Critic debate.",
+                      evidence_ids: idea.evidence_ids,
+                    }));
+            if (rejected.length === 0) {
+              return null;
+            }
+            return (
+              <section className="panel" aria-label="Rejected by Debate Filter">
+                <div className="section-header">
+                  <h3>Rejected by Debate Filter</h3>
+                  <span className="mono muted-note">
+                    {rejected.length} ELIMINATED
+                  </span>
+                </div>
+                <div className="stack-sm">
+                  {rejected.map((item) => (
+                    <article
+                      key={item.idea_id}
+                      className="discover-card dossier-stagger"
+                    >
+                      <div className="section-header">
+                        <div>
+                          <span className="mono muted-note">
+                            ROUND {item.round} · {item.idea_id}
+                          </span>
+                          <h4>{item.title}</h4>
+                        </div>
+                        <span className="badge badge-nogo">REJECTED</span>
+                      </div>
+                      <p>{item.summary || item.description}</p>
+                      <p className="muted-note">
+                        <strong>Rejection Reason:</strong> {item.reason}
+                      </p>
+                      {item.evidence_ids.length > 0 ? (
+                        <p className="mono muted-note">
+                          Evidence: {item.evidence_ids.join(", ")}
+                        </p>
+                      ) : null}
+                    </article>
+                  ))}
+                </div>
+              </section>
+            );
+          })()}
+        </>
       ) : null}
     </div>
   );
