@@ -713,6 +713,26 @@ async def run_validate(
                     )
                 )
 
+    if (
+        verdict_obj.verdict in ("PIVOT", "NO-GO")
+        or verdict_obj.stability == "BORDERLINE"
+    ) and not verdict_obj.what_would_make_go:
+        try:
+            verdict_obj = await clients.verdict.whatif(
+                VerdictRequest(
+                    idea_id=body.idea_id,
+                    version=body.version,
+                    run_id=run_id,
+                    scores=verdict_obj.scores,
+                    profile=body.profile,
+                    config={
+                        "evidence_sources": evidence_sources,
+                    },
+                )
+            )
+        except DownstreamError:
+            pass
+
     # 7. Final Trace & Return
     await _emit_trace(
         clients=clients,

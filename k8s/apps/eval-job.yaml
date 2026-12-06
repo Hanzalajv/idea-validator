@@ -15,6 +15,9 @@ spec:
       restartPolicy: Never
       securityContext:
         runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: eval-harness
           image: idea-validator/orchestrator:latest

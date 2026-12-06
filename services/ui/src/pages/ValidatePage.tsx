@@ -247,19 +247,34 @@ export function ValidatePage({ profile, budgetCapUsd }: ValidatePageProps) {
     setWhatIfBusy(true);
     setErrorMessage(null);
     try {
-      const outcome = await apiClient.runWhatIf(verdict.idea_id, {
+      const priorVerdict = verdict;
+      const baseTitle =
+        ideaId.trim() || ideaText.slice(0, 80) || "Untitled Idea";
+      if (!savedIdeaUuidRef.current && getStoredToken()) {
+        await persistIdeaVerdict({
+          ideaDbId: null,
+          titleText: baseTitle,
+          descriptionText: ideaText,
+          versionNum: priorVerdict.version,
+          verdictObj: priorVerdict,
+          evidenceItems: evidence,
+        });
+      }
+
+      const outcome = await apiClient.runWhatIf(priorVerdict.idea_id, {
         idea_text: ideaText,
-        prior_version: verdict.version,
-        prior_scores: verdict.scores,
-        prior_verdict: verdict,
+        prior_version: priorVerdict.version,
+        prior_scores: priorVerdict.scores,
+        prior_verdict: priorVerdict,
         profile,
         evidence,
         change: suggestion.change,
       });
       setWhatIfOutcome(outcome);
+      setVerdict(outcome.verdict);
       await persistIdeaVerdict({
         ideaDbId: savedIdeaUuidRef.current ?? savedIdeaUuid,
-        titleText: ideaId.trim() || ideaText.slice(0, 80) || "Untitled Idea",
+        titleText: baseTitle,
         descriptionText: `${ideaText}\n[What-If v${outcome.version}: ${suggestion.change}]`.trim(),
         versionNum: outcome.version,
         verdictObj: outcome.verdict,

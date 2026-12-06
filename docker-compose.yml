@@ -1,3 +1,14 @@
+x-common-env: &common-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-idea}:${POSTGRES_PASSWORD:-idea_dev_password}@postgres:5432/${POSTGRES_DB:-idea_validator}
+  REDIS_URL: redis://redis:6379/0
+  QDRANT_URL: http://qdrant:6333
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-idea_cards}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-hash-384}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai/}
+  LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
+  CORS_ORIGINS: ${CORS_ORIGINS:-*}
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -46,12 +57,257 @@ services:
     networks:
       - idea-net
 
+  db-init:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    image: idea-validator/gateway:latest
+    container_name: idea-validator-db-init
+    restart: "no"
+    command:
+      - python
+      - -c
+      - "from libs.db.models import Base; from libs.db.session import get_engine; import os; Base.metadata.create_all(bind=get_engine(os.environ['DATABASE_URL']))"
+    environment:
+      <<: *common-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - idea-net
+
+  tools:
+    build:
+      context: .
+      dockerfile: services/tools/Dockerfile
+    image: idea-validator/tools:latest
+    container_name: idea-validator-tools
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      FETCH_TIMEOUT_SECONDS: ${FETCH_TIMEOUT_SECONDS:-8.0}
+      FETCH_MAX_BYTES: ${FETCH_MAX_BYTES:-200000}
+    ports:
+      - "8002:8002"
+    networks:
+      - idea-net
+
+  kb:
+    build:
+      context: .
+      dockerfile: services/kb/Dockerfile
+    image: idea-validator/kb:latest
+    container_name: idea-validator-kb
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+    ports:
+      - "8003:8003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - idea-net
+
+  analyst:
+    build:
+      context: .
+      dockerfile: services/analyst/Dockerfile
+    image: idea-validator/analyst:latest
+    container_name: idea-validator-analyst
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      MIN_NICHE_CARDS: ${MIN_NICHE_CARDS:-3}
+    ports:
+      - "8004:8004"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - idea-net
+
+  verdict:
+    build:
+      context: .
+      dockerfile: services/verdict/Dockerfile
+    image: idea-validator/verdict:latest
+    container_name: idea-validator-verdict
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+    ports:
+      - "8005:8005"
+    networks:
+      - idea-net
+
+  critic:
+    build:
+      context: .
+      dockerfile: services/critic/Dockerfile
+    image: idea-validator/critic:latest
+    container_name: idea-validator-critic
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      RUBRICS_DIR: /app/rubrics
+    ports:
+      - "8007:8007"
+    networks:
+      - idea-net
+
+  agentops:
+    build:
+      context: .
+      dockerfile: services/agentops/Dockerfile
+    image: idea-validator/agentops:latest
+    container_name: idea-validator-agentops
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      TRACES_DIR: /app/traces
+    ports:
+      - "8008:8008"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - idea-net
+
+  scorer:
+    build:
+      context: .
+      dockerfile: services/scorer/Dockerfile
+    image: idea-validator/scorer:latest
+    container_name: idea-validator-scorer
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      SCORER_BACKEND: hosted
+      USE_LOCAL_SCORER: "false"
+      RUBRICS_DIR: /app/rubrics
+      AGENTOPS_URL: http://agentops:8008
+      KB_URL: http://kb:8003
+      SCORER_TIMEOUT_SECONDS: ${SCORER_TIMEOUT_SECONDS:-20.0}
+    ports:
+      - "8006:8006"
+    depends_on:
+      agentops:
+        condition: service_started
+      kb:
+        condition: service_started
+    networks:
+      - idea-net
+
+  orchestrator:
+    build:
+      context: .
+      dockerfile: services/orchestrator/Dockerfile
+    image: idea-validator/orchestrator:latest
+    container_name: idea-validator-orchestrator
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      TOOLS_URL: http://tools:8002
+      KB_URL: http://kb:8003
+      ANALYST_URL: http://analyst:8004
+      VERDICT_URL: http://verdict:8005
+      SCORER_URL: http://scorer:8006
+      CRITIC_URL: http://critic:8007
+      AGENTOPS_URL: http://agentops:8008
+      RUBRICS_DIR: /app/rubrics
+      DEFAULT_RUN_BUDGET_USD: ${DEFAULT_RUN_BUDGET_USD:-0.50}
+      ORCHESTRATOR_TIMEOUT_SECONDS: ${ORCHESTRATOR_TIMEOUT_SECONDS:-45.0}
+    ports:
+      - "8001:8001"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kb:
+        condition: service_started
+      analyst:
+        condition: service_started
+      verdict:
+        condition: service_started
+      scorer:
+        condition: service_started
+      critic:
+        condition: service_started
+      agentops:
+        condition: service_started
+    networks:
+      - idea-net
+
+  gateway:
+    build:
+      context: .
+      dockerfile: services/gateway/Dockerfile
+    image: idea-validator/gateway:latest
+    container_name: idea-validator-gateway
+    restart: unless-stopped
+    environment:
+      <<: *common-env
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-jwt-secret-change-me}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-60}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    networks:
+      - idea-net
+
+  ui:
+    build:
+      context: ./services/ui
+      dockerfile: Dockerfile
+    image: idea-validator/ui:latest
+    container_name: idea-validator-ui
+    restart: unless-stopped
+    environment:
+      GATEWAY_URL: http://localhost:8000
+      ORCHESTRATOR_URL: http://localhost:8001
+      CRITIC_URL: http://localhost:8007
+      AGENTOPS_URL: http://localhost:8008
+    ports:
+      - "5173:8080"
+    depends_on:
+      gateway:
+        condition: service_started
+      orchestrator:
+        condition: service_started
+      critic:
+        condition: service_started
+      agentops:
+        condition: service_started
+    networks:
+      - idea-net
+
   mocks:
     build:
       context: .
       dockerfile: mocks/Dockerfile
     container_name: idea-validator-mocks
     restart: unless-stopped
+    profiles:
+      - mocks
     ports:
       - "8099:8099"
     depends_on:
