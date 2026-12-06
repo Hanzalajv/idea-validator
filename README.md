@@ -1,3 +1,4 @@
+<!-- CS4032 Merge Conflict Demo: Base Branch Update -->
 # Idea Generator with Go/No-Go
 
 Phase 0 workspace scaffold for a 14-module Python/FastAPI + React multi-agent system that generates, researches, validates, scores, and issues Go/No-Go verdicts on project ideas.
