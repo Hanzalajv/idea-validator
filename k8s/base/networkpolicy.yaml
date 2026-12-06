@@ -1,4 +1,4 @@
-﻿apiVersion: networking.k8s.io/v1
+apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny-egress
@@ -8,10 +8,8 @@ spec:
   policyTypes:
     - Egress
   egress:
-    # Allow DNS resolution via kube-dns / CoreDNS
-    - to:
-        - namespaceSelector: {}
-      ports:
+    # Allow DNS resolution via kube-dns / CoreDNS / node-local DNS
+    - ports:
         - protocol: UDP
           port: 53
         - protocol: TCP
@@ -39,8 +37,40 @@ spec:
               - 10.0.0.0/8
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - 169.254.0.0/16
       ports:
         - protocol: TCP
           port: 80
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-llm-and-ingestion-egress
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values:
+          - orchestrator
+          - scorer
+          - eval-harness
+          - ingestion
+          - ingestion-manual
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+      ports:
         - protocol: TCP
           port: 443

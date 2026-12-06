@@ -1,0 +1,282 @@
+{
+  "dataset_source": [
+    "services/scouts/fixtures/sample.json",
+    "eval/finetune_data/train.jsonl",
+    "eval/finetune_data/val.jsonl",
+    "eval/results/test_60.jsonl"
+  ],
+  "top_k": 5,
+  "queries": [
+    {
+      "id": "q01",
+      "query": "automated flaky ci test clustering and root cause diagnosis for python teams",
+      "filters": {},
+      "expected_niche": "devtools",
+      "expected_tags": ["devtools", "ci", "testing"],
+      "expected_card_ids": [
+        "card_seed_idea_001_1", "card_seed_idea_001_2",
+        "card_seed_idea_011_1", "card_seed_idea_011_2",
+        "card_seed_idea_021_1", "card_seed_idea_021_2",
+        "card_seed_idea_031_1", "card_seed_idea_031_2",
+        "card_seed_idea_041_1", "card_seed_idea_041_2",
+        "card_seed_idea_051_1", "card_seed_idea_051_2",
+        "card_reddit_fixture_1", "card_hn_fixture_1", "card_github_fixture_1"
+      ]
+    },
+    {
+      "id": "q02",
+      "query": "github repository tracking repeated flaky test failures across ci runs",
+      "filters": {"source": "github"},
+      "expected_niche": "testing",
+      "expected_tags": ["github", "testing", "ci"],
+      "expected_card_ids": [
+        "card_github_fixture_1",
+        "card_seed_idea_001_2", "card_seed_idea_011_2",
+        "card_seed_idea_021_2", "card_seed_idea_031_2",
+        "card_seed_idea_041_2", "card_seed_idea_051_2"
+      ]
+    },
+    {
+      "id": "q03",
+      "query": "small devops teams on reddit losing time diagnosing flaky ci builds",
+      "filters": {"source": "reddit", "niche": "devops"},
+      "expected_niche": "devops",
+      "expected_tags": ["reddit", "devops"],
+      "expected_card_ids": ["card_reddit_fixture_1"]
+    },
+    {
+      "id": "q04",
+      "query": "local-first rag regression harness for evaluating retrieval and llm outputs",
+      "filters": {},
+      "expected_niche": "ai-evals",
+      "expected_tags": ["ai-evals"],
+      "expected_card_ids": [
+        "card_seed_idea_002_1", "card_seed_idea_002_2",
+        "card_seed_idea_012_1", "card_seed_idea_012_2",
+        "card_seed_idea_022_1", "card_seed_idea_022_2",
+        "card_seed_idea_032_1", "card_seed_idea_032_2",
+        "card_seed_idea_042_1", "card_seed_idea_042_2",
+        "card_seed_idea_052_1", "card_seed_idea_052_2"
+      ]
+    },
+    {
+      "id": "q05",
+      "query": "github issues on ai evals regression testing harness for local rag",
+      "filters": {"source": "github", "niche": "ai-evals"},
+      "expected_niche": "ai-evals",
+      "expected_tags": ["ai-evals", "github"],
+      "expected_card_ids": [
+        "card_seed_idea_002_2", "card_seed_idea_012_2",
+        "card_seed_idea_022_2", "card_seed_idea_032_2",
+        "card_seed_idea_042_2", "card_seed_idea_052_2"
+      ]
+    },
+    {
+      "id": "q06",
+      "query": "visual diff viewer for sqlite schema migrations before applying database changes",
+      "filters": {},
+      "expected_niche": "databases",
+      "expected_tags": ["databases"],
+      "expected_card_ids": [
+        "card_seed_idea_003_1", "card_seed_idea_003_2",
+        "card_seed_idea_013_1", "card_seed_idea_013_2",
+        "card_seed_idea_023_1", "card_seed_idea_023_2",
+        "card_seed_idea_033_1", "card_seed_idea_033_2",
+        "card_seed_idea_043_1", "card_seed_idea_043_2",
+        "card_seed_idea_053_1", "card_seed_idea_053_2"
+      ]
+    },
+    {
+      "id": "q07",
+      "query": "hackernews discussions about sqlite schema migration diff tools",
+      "filters": {"source": "hackernews", "niche": "databases"},
+      "expected_niche": "databases",
+      "expected_tags": ["databases", "hackernews"],
+      "expected_card_ids": [
+        "card_seed_idea_003_1", "card_seed_idea_013_1",
+        "card_seed_idea_023_1", "card_seed_idea_033_1",
+        "card_seed_idea_043_1", "card_seed_idea_053_1"
+      ]
+    },
+    {
+      "id": "q08",
+      "query": "automated soc2 evidence collector for engineering security compliance audits",
+      "filters": {},
+      "expected_niche": "security",
+      "expected_tags": ["security"],
+      "expected_card_ids": [
+        "card_seed_idea_004_1", "card_seed_idea_004_2",
+        "card_seed_idea_014_1", "card_seed_idea_014_2",
+        "card_seed_idea_024_1", "card_seed_idea_024_2",
+        "card_seed_idea_034_1", "card_seed_idea_034_2",
+        "card_seed_idea_044_1", "card_seed_idea_044_2",
+        "card_seed_idea_054_1", "card_seed_idea_054_2"
+      ]
+    },
+    {
+      "id": "q09",
+      "query": "github gaps around automated soc2 compliance evidence collection",
+      "filters": {"source": "github", "niche": "security"},
+      "expected_niche": "security",
+      "expected_tags": ["security", "github"],
+      "expected_card_ids": [
+        "card_seed_idea_004_2", "card_seed_idea_014_2",
+        "card_seed_idea_024_2", "card_seed_idea_034_2",
+        "card_seed_idea_044_2", "card_seed_idea_054_2"
+      ]
+    },
+    {
+      "id": "q10",
+      "query": "hipaa clinic prescription scraper workflow for healthcare software teams",
+      "filters": {},
+      "expected_niche": "healthcare",
+      "expected_tags": ["healthcare"],
+      "expected_card_ids": [
+        "card_seed_idea_005_1", "card_seed_idea_005_2",
+        "card_seed_idea_015_1", "card_seed_idea_015_2",
+        "card_seed_idea_025_1", "card_seed_idea_025_2",
+        "card_seed_idea_035_1", "card_seed_idea_035_2",
+        "card_seed_idea_045_1", "card_seed_idea_045_2",
+        "card_seed_idea_055_1", "card_seed_idea_055_2"
+      ]
+    },
+    {
+      "id": "q11",
+      "query": "clinic prescription data extraction pain points in healthcare",
+      "filters": {"niche": "healthcare"},
+      "expected_niche": "healthcare",
+      "expected_tags": ["healthcare"],
+      "expected_card_ids": [
+        "card_seed_idea_005_1", "card_seed_idea_005_2",
+        "card_seed_idea_015_1", "card_seed_idea_015_2",
+        "card_seed_idea_025_1", "card_seed_idea_025_2",
+        "card_seed_idea_035_1", "card_seed_idea_035_2",
+        "card_seed_idea_045_1", "card_seed_idea_045_2",
+        "card_seed_idea_055_1", "card_seed_idea_055_2"
+      ]
+    },
+    {
+      "id": "q12",
+      "query": "python monorepo dead-code pruner to remove unused modules and functions",
+      "filters": {},
+      "expected_niche": "devtools",
+      "expected_tags": ["devtools"],
+      "expected_card_ids": [
+        "card_seed_idea_006_1", "card_seed_idea_006_2",
+        "card_seed_idea_016_1", "card_seed_idea_016_2",
+        "card_seed_idea_026_1", "card_seed_idea_026_2",
+        "card_seed_idea_036_1", "card_seed_idea_036_2",
+        "card_seed_idea_046_1", "card_seed_idea_046_2",
+        "card_seed_idea_056_1", "card_seed_idea_056_2"
+      ]
+    },
+    {
+      "id": "q13",
+      "query": "github devtools trends for dead code pruning in python monorepos",
+      "filters": {"source": "github", "niche": "devtools"},
+      "expected_niche": "devtools",
+      "expected_tags": ["devtools", "github"],
+      "expected_card_ids": [
+        "card_seed_idea_006_2", "card_seed_idea_016_2",
+        "card_seed_idea_026_2", "card_seed_idea_036_2",
+        "card_seed_idea_046_2", "card_seed_idea_056_2"
+      ]
+    },
+    {
+      "id": "q14",
+      "query": "kubernetes cost anomaly slack bot alerting infra teams on cloud spend",
+      "filters": {},
+      "expected_niche": "infra",
+      "expected_tags": ["infra"],
+      "expected_card_ids": [
+        "card_seed_idea_007_1", "card_seed_idea_007_2",
+        "card_seed_idea_017_1", "card_seed_idea_017_2",
+        "card_seed_idea_027_1", "card_seed_idea_027_2",
+        "card_seed_idea_037_1", "card_seed_idea_037_2",
+        "card_seed_idea_047_1", "card_seed_idea_047_2",
+        "card_seed_idea_057_1", "card_seed_idea_057_2"
+      ]
+    },
+    {
+      "id": "q15",
+      "query": "hackernews infrastructure pain around kubernetes cost anomaly bots",
+      "filters": {"source": "hackernews", "niche": "infra"},
+      "expected_niche": "infra",
+      "expected_tags": ["infra", "hackernews"],
+      "expected_card_ids": [
+        "card_seed_idea_007_1", "card_seed_idea_017_1",
+        "card_seed_idea_027_1", "card_seed_idea_037_1",
+        "card_seed_idea_047_1", "card_seed_idea_057_1"
+      ]
+    },
+    {
+      "id": "q16",
+      "query": "offline voice note flashcard maker for edtech students studying on mobile",
+      "filters": {},
+      "expected_niche": "edtech",
+      "expected_tags": ["edtech"],
+      "expected_card_ids": [
+        "card_seed_idea_008_1", "card_seed_idea_008_2",
+        "card_seed_idea_018_1", "card_seed_idea_018_2",
+        "card_seed_idea_028_1", "card_seed_idea_028_2",
+        "card_seed_idea_038_1", "card_seed_idea_038_2",
+        "card_seed_idea_048_1", "card_seed_idea_048_2",
+        "card_seed_idea_058_1", "card_seed_idea_058_2"
+      ]
+    },
+    {
+      "id": "q17",
+      "query": "github edtech project gaps for offline voice note flashcard generation",
+      "filters": {"source": "github", "niche": "edtech"},
+      "expected_niche": "edtech",
+      "expected_tags": ["edtech", "github"],
+      "expected_card_ids": [
+        "card_seed_idea_008_2", "card_seed_idea_018_2",
+        "card_seed_idea_028_2", "card_seed_idea_038_2",
+        "card_seed_idea_048_2", "card_seed_idea_058_2"
+      ]
+    },
+    {
+      "id": "q18",
+      "query": "generic url shortener saas for commodity web link management",
+      "filters": {},
+      "expected_niche": "commodity",
+      "expected_tags": ["commodity"],
+      "expected_card_ids": [
+        "card_seed_idea_009_1", "card_seed_idea_009_2",
+        "card_seed_idea_019_1", "card_seed_idea_019_2",
+        "card_seed_idea_029_1", "card_seed_idea_029_2",
+        "card_seed_idea_039_1", "card_seed_idea_039_2",
+        "card_seed_idea_049_1", "card_seed_idea_049_2",
+        "card_seed_idea_059_1", "card_seed_idea_059_2"
+      ]
+    },
+    {
+      "id": "q19",
+      "query": "api contract drift detector for fastapi openapi schema compatibility",
+      "filters": {},
+      "expected_niche": "devtools",
+      "expected_tags": ["devtools"],
+      "expected_card_ids": [
+        "card_seed_idea_010_1", "card_seed_idea_010_2",
+        "card_seed_idea_020_1", "card_seed_idea_020_2",
+        "card_seed_idea_030_1", "card_seed_idea_030_2",
+        "card_seed_idea_040_1", "card_seed_idea_040_2",
+        "card_seed_idea_050_1", "card_seed_idea_050_2",
+        "card_seed_idea_060_1", "card_seed_idea_060_2"
+      ]
+    },
+    {
+      "id": "q20",
+      "query": "hackernews discussions on fastapi api contract drift detection tools",
+      "filters": {"source": "hackernews", "niche": "devtools"},
+      "expected_niche": "devtools",
+      "expected_tags": ["devtools", "hackernews"],
+      "expected_card_ids": [
+        "card_seed_idea_010_1", "card_seed_idea_020_1",
+        "card_seed_idea_030_1", "card_seed_idea_040_1",
+        "card_seed_idea_050_1", "card_seed_idea_060_1"
+      ]
+    }
+  ]
+}

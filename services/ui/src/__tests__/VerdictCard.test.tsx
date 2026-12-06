@@ -170,9 +170,61 @@ describe("VerdictCard", () => {
 
     // What-If GO recommendation
     expect(
+      screen.getByText("What-If Improvement (U7)"),
+    ).toBeInTheDocument();
+    expect(
       screen.getByText("Narrow focus to Python monorepo flake clustering"),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Apply & Re-Run (v2)" }));
+    await user.click(
+      screen.getByRole("button", { name: "Apply What-If (Recompute v2)" }),
+    );
+    expect(onWhatIf).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders What-If Improvement (U7) fallback using weakest_dimension for PIVOT/NO-GO verdicts", async () => {
+    const user = userEvent.setup();
+    const onWhatIf = vi.fn();
+    const pivotVerdict: Verdict = {
+      ...borderlineVerdict,
+      verdict: "PIVOT",
+      stability: "STABLE",
+      score: 61.5,
+      weakest_dimension: "demand_pain",
+      what_would_make_go: [],
+    };
+
+    render(
+      <VerdictCard
+        verdict={pivotVerdict}
+        evidence={sampleEvidence}
+        whatIfOutcome={{
+          run_id: "run_whatif_2",
+          idea_id: "idea_ci_001",
+          version: 2,
+          rerun_dimensions: ["demand_pain"],
+          verdict: {
+            ...pivotVerdict,
+            version: 2,
+            verdict: "GO",
+            score: 76.0,
+          },
+          score_diff: 14.5,
+          verdict_changed: true,
+        }}
+        onApplyWhatIf={onWhatIf}
+      />,
+    );
+
+    expect(screen.getByText("What-If Improvement (U7)")).toBeInTheDocument();
+    expect(screen.getByText(/WEAKEST: DEMAND_PAIN/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/WHAT-IF VERSION 2 · RE-RAN DEMAND_PAIN/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Delta vs v1: \+14\.5/)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Apply What-If (Recompute v2)" }),
+    );
     expect(onWhatIf).toHaveBeenCalledTimes(1);
   });
 });

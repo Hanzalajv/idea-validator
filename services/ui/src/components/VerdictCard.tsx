@@ -319,33 +319,71 @@ export function VerdictCard({
         </div>
       ) : null}
 
-      {/* U7: What Would Make This GO? & What-If v2 */}
-      {verdict.what_would_make_go.length > 0 ? (
-        <div className="whatif-section">
-          <h3>What Would Make This GO?</h3>
-          <ul className="whatif-list">
-            {verdict.what_would_make_go.map((suggestion, idx) => (
-              <li key={idx} className="whatif-item dossier-stagger">
-                <div>
-                  <p>{suggestion.change}</p>
-                  <span className="mono muted-note tabular">
-                    PROJECTED: {suggestion.new_score.toFixed(1)}/100 (
-                    {suggestion.new_verdict})
-                  </span>
-                </div>
-                {onApplyWhatIf ? (
-                  <KineticButton
-                    label={whatIfBusy ? "Re-Running..." : "Apply & Re-Run (v2)"}
-                    className="btn btn-primary btn-sm"
-                    disabled={whatIfBusy}
-                    onClick={() => onApplyWhatIf(suggestion)}
-                  />
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {/* U7: What-If Improvement & Recompute v2 */}
+      {(() => {
+        const needsWhatIf =
+          verdict.verdict === "PIVOT" ||
+          verdict.verdict === "NO-GO" ||
+          verdict.stability === "BORDERLINE" ||
+          verdict.what_would_make_go.length > 0;
+        if (!needsWhatIf) {
+          return null;
+        }
+        const weakestDim: DimensionName =
+          verdict.weakest_dimension ??
+          verdict.scores.reduce(
+            (lowest, cur) => (cur.score < lowest.score ? cur : lowest),
+            verdict.scores[0],
+          )?.dimension ??
+          "demand_pain";
+        const weakestLabel = DIMENSION_LABELS[weakestDim];
+        const suggestions: WhatIfSuggestion[] =
+          verdict.what_would_make_go.length > 0
+            ? verdict.what_would_make_go
+            : [
+                {
+                  change: `Improve ${weakestLabel} (${weakestDim}) with stronger evidence citations and scoped execution.`,
+                  new_score: Math.min(100, Number((verdict.score + 8.0).toFixed(1))),
+                  new_verdict: "GO",
+                },
+              ];
+
+        return (
+          <div className="whatif-section">
+            <div className="section-header">
+              <h3>What-If Improvement (U7)</h3>
+              <span className="mono muted-note">
+                WEAKEST: {weakestDim.toUpperCase()}
+              </span>
+            </div>
+            <ul className="whatif-list">
+              {suggestions.map((suggestion, idx) => (
+                <li key={idx} className="whatif-item dossier-stagger">
+                  <div>
+                    <p>{suggestion.change}</p>
+                    <span className="mono muted-note tabular">
+                      PROJECTED: {suggestion.new_score.toFixed(1)}/100 (
+                      {suggestion.new_verdict})
+                    </span>
+                  </div>
+                  {onApplyWhatIf ? (
+                    <KineticButton
+                      label={
+                        whatIfBusy
+                          ? "Recomputing v2..."
+                          : "Apply What-If (Recompute v2)"
+                      }
+                      className="btn btn-primary btn-sm"
+                      disabled={whatIfBusy}
+                      onClick={() => onApplyWhatIf(suggestion)}
+                    />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })()}
 
       {whatIfOutcome ? (
         <div className="whatif-diff-panel dossier-stagger">
@@ -357,7 +395,7 @@ export function VerdictCard({
             Updated Verdict: <strong>{whatIfOutcome.verdict.verdict}</strong> (
             {whatIfOutcome.verdict.score.toFixed(1)} / 100)
             {whatIfOutcome.score_diff !== null
-              ? ` · Delta vs v${verdict.version}: ${
+              ? ` · Delta vs v${Math.max(1, whatIfOutcome.version - 1)}: ${
                   whatIfOutcome.score_diff >= 0 ? "+" : ""
                 }${whatIfOutcome.score_diff.toFixed(1)}`
               : ""}

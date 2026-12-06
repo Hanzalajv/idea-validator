@@ -1,0 +1,31 @@
+{
+  "generated_at": "2026-12-06T09:48:34.167566+00:00",
+  "freshness": {
+    "card_count": 5,
+    "median_age_days": 8.0,
+    "max_age_days": 18.0,
+    "stale_flagged": false
+  },
+  "niche_coverage": {
+    "active_niches_count": 3,
+    "total_queries_or_niches": 5,
+    "pct_queries_with_3plus_sources": 80.0
+  },
+  "verdict_shift": {
+    "historical_distribution": {
+      "GO": 0.333333,
+      "PIVOT": 0.333333,
+      "NO-GO": 0.166667,
+      "INSUFFICIENT_EVIDENCE": 0.166667
+    },
+    "recent_distribution": {
+      "GO": 0.333333,
+      "PIVOT": 0.333333,
+      "NO-GO": 0.166667,
+      "INSUFFICIENT_EVIDENCE": 0.166667
+    },
+    "l1_shift": 0.0,
+    "tvd_shift": 0.0,
+    "drift_flagged": false
+  }
+}

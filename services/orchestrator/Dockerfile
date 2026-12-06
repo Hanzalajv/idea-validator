@@ -30,13 +30,16 @@ RUN groupadd --system appuser && useradd --system --gid appuser appuser
 COPY --from=builder /opt/venv /opt/venv
 COPY libs ./libs
 COPY rubrics ./rubrics
+COPY jobs ./jobs
+COPY eval/results/baseline.json ./eval/results/baseline.json
 COPY services/__init__.py ./services/__init__.py
 COPY services/critic ./services/critic
+COPY services/gateway ./services/gateway
 COPY services/validators ./services/validators
 COPY services/ideation ./services/ideation
 COPY services/orchestrator ./services/orchestrator
 
-RUN chown -R appuser:appuser /app
+RUN mkdir -p /app/eval/results && chown -R appuser:appuser /app
 
 USER appuser
 
